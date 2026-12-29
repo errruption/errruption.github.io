@@ -164,6 +164,21 @@ function offerCard(data) {
   </article>`;
 }
 
+// Шаг сетки из ряда 1, 2, 2.5, 5 × 10^k, чтобы делений было 4–6 на любой масштаб.
+// Дробный шаг 2.5 берём только для цен (pow >= 10), иначе подпись оси станет некруглой.
+function niceStep(span, lines = 5) {
+  if (!(span > 0)) return 1;
+  const raw = span / lines;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / pow;
+  const mult = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 && pow >= 10 ? 2.5 : n <= 5 ? 5 : 10;
+  return mult * pow;
+}
+
+function plainNumber(value) {
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(value);
+}
+
 function chart(data) {
   const currency = data.currency;
   const rows = [];
@@ -180,51 +195,128 @@ function chart(data) {
     .map((h) => priceOf(h))
     .filter((p) => p != null);
 
-  const W = 640, H = 250, PAD_X = 34, PAD_TOP = 26, PAD_BOTTOM = 54;
+  // Ширина растёт с числом дат: подписи цен у точек не должны налезать.
+  const STEP_X = 28, PAD_L = 54, PAD_R = 26, PAD_TOP = 44, PAD_BOTTOM = 46;
+  const W = Math.max(560, PAD_L + PAD_R + Math.max(rows.length - 1, 1) * STEP_X);
+  const H = 312;
+
   const values = rows.map((r) => r.price).concat(history);
-  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
-  const single = rows.length === 1;
-  const x = (i) => (single ? W / 2 : PAD_X + (W - 2 * PAD_X) * (i / (rows.length - 1)));
-  const y = (p) => (H - PAD_BOTTOM) - ((H - PAD_TOP - PAD_BOTTOM) * ((p - min) / span));
+  const dataMin = Math.min(...values), dataMax = Math.max(...values);
+  const pad = (dataMax - dataMin || dataMax || 1) * 0.12;
+  const lo = dataMin - pad, hi = dataMax + pad;
+
+  const plotW = W - PAD_L - PAD_R;
+  const plotH = H - PAD_TOP - PAD_BOTTOM;
+  const x = (i) => (rows.length === 1 ? PAD_L + plotW / 2 : PAD_L + plotW * (i / (rows.length - 1)));
+  const y = (p) => PAD_TOP + plotH * (1 - (p - lo) / (hi - lo));
+
+  const step = niceStep(hi - lo, 5);
+  const grid = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    const gy = y(v);
+    grid.push(`<line x1="${PAD_L}" x2="${W - PAD_R}" y1="${gy.toFixed(1)}" y2="${gy.toFixed(1)}" class="grid-line"></line>`);
+    grid.push(`<text x="${PAD_L - 8}" y="${(gy + 3.5).toFixed(1)}" text-anchor="end" class="chart-tick">${esc(plainNumber(v))}</text>`);
+  }
+  const vgrid = rows.map((r, i) => (i && i % 7 === 0
+    ? `<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${PAD_TOP}" y2="${H - PAD_BOTTOM}" class="grid-line grid-v"></line>`
+    : "")).join("");
 
   const line = rows.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r.price).toFixed(1)}`).join(" ");
   const dots = rows.map((r, i) => {
     const isCurrent = r.date === data.date;
-    const radius = isCurrent ? 5 : single ? 4 : 3;
+    const radius = isCurrent ? 5 : rows.length === 1 ? 4 : 3;
     const href = `https://www.aviasales.ru/search/${origin}${r.date.slice(8, 10)}${r.date.slice(5, 7)}${destination}1`;
-    const hint = `${r.date}: ${money(r.price, currency)}${r.transfers ? ", пересадок " + r.transfers : ", прямой"} — открыть поиск на эту дату`;
     return `<a class="chart-point" href="${esc(href)}" target="_blank" rel="noopener"
-        aria-label="Купить билет на ${esc(r.date)} за ${esc(money(r.price, currency))}">
+        aria-label="Купить билет на ${esc(r.date)} за ${esc(money(r.price, currency))}${r.transfers ? ", пересадок " + r.transfers : ", прямой"}">
         <circle cx="${x(i).toFixed(1)}" cy="${y(r.price).toFixed(1)}" r="11" class="dot-hit"></circle>
         <circle cx="${x(i).toFixed(1)}" cy="${y(r.price).toFixed(1)}"
-          r="${radius}" class="${isCurrent ? "dot-current" : "dot"}">
-          <title>${esc(hint)}</title>
-        </circle>
+          r="${radius}" class="${isCurrent ? "dot-current" : "dot"}"></circle>
       </a>`;
   }).join("");
 
-  const dayLabels = rows.map((r, i) => `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="middle"
+  // Подписи цен раскладываем по трём вертикалям — над точкой, выше и под точкой —
+  // и ставим только свободную: соседние подписи не должны пересекаться. Приоритет
+  // у выбранной даты, минимума и максимума: их подписываем всегда (best effort).
+  // Зазор 6 = 2px воздуха + по 2px обводки-гало с каждой стороны: подписи не слипаются.
+  const GLYPH_W = 6.4, LABEL_GAP = 6;
+  const priceText = rows.map((r) => plainNumber(r.price));
+  const labelRect = (cx, baseline, w) => {
+    const tx = Math.min(Math.max(cx, w / 2 + 2), W - w / 2 - 2);
+    return { tx, x0: tx - w / 2, x1: tx + w / 2, y0: baseline - 9, y1: baseline + 3 };
+  };
+  const collide = (a, b) =>
+    a.x0 < b.x1 + LABEL_GAP && b.x0 < a.x1 + LABEL_GAP &&
+    a.y0 < b.y1 + LABEL_GAP && b.y0 < a.y1 + LABEL_GAP;
+  const placed = [];
+  const chosen = new Map();
+
+  const tryPlace = (i, force) => {
+    const cy = y(rows[i].price);
+    const w = Math.round(priceText[i].length * GLYPH_W);
+    let fallback = null;
+    for (const dy of [-10, -25, 17]) {
+      const rect = labelRect(x(i), cy + dy, w);
+      if (rect.x0 < 2 || rect.x1 > W - 2 || rect.y0 < 2 || rect.y1 > H - 2) continue;
+      const hits = placed.reduce((n, p) => n + (collide(rect, p) ? 1 : 0), 0);
+      if (!hits) { chosen.set(i, rect); placed.push(rect); return true; }
+      if (!fallback || hits < fallback.hits) fallback = { rect, hits };
+    }
+    if (force && fallback) { chosen.set(i, fallback.rect); placed.push(fallback.rect); return true; }
+    return false;
+  };
+
+  const minIdx = rows.reduce((best, r, i) => (r.price < rows[best].price ? i : best), 0);
+  const maxIdx = rows.reduce((best, r, i) => (r.price > rows[best].price ? i : best), 0);
+  const currentIdx = rows.findIndex((r) => r.date === data.date);
+  for (const i of [currentIdx, minIdx, maxIdx]) if (i >= 0 && !chosen.has(i)) tryPlace(i, true);
+  rows.forEach((r, i) => { if (!chosen.has(i)) tryPlace(i, false); });
+
+  const priceLabels = rows.map((r, i) => {
+    const rect = chosen.get(i);
+    if (!rect) return "";
+    return `<text x="${rect.tx.toFixed(1)}" y="${(rect.y1 - 3).toFixed(1)}" text-anchor="middle"
+      class="chart-price${r.date === data.date ? " current" : ""}">${esc(priceText[i])}</text>`;
+  }).join("");
+
+  const dayLabels = rows.map((r, i) => `<text x="${x(i).toFixed(1)}" y="${H - 12}" text-anchor="middle"
       class="chart-day${r.date === data.date ? " current" : ""}">${esc(r.date.slice(8, 10))}</text>`).join("");
 
   const histMin = history.length ? Math.min(...history) : null;
   const histLine = histMin != null
-    ? `<line x1="${PAD_X}" x2="${W - PAD_X}" y1="${y(histMin).toFixed(1)}" y2="${y(histMin).toFixed(1)}" class="hist-line">
-         <title>лучшая наша цена: ${esc(money(histMin, currency))}</title></line>`
+    ? `<line x1="${PAD_L}" x2="${W - PAD_R}" y1="${y(histMin).toFixed(1)}" y2="${y(histMin).toFixed(1)}" class="hist-line"></line>`
     : "";
 
-  const rangeLabel = single
+  const rangeLabel = rows.length === 1
     ? `Цена на ${rows[0].date}: ${money(rows[0].price, currency)}`
-    : `Цена по датам с ${rows[0].date} по ${rows[rows.length - 1].date}: от ${money(min, currency)} до ${money(max, currency)}`;
+    : `Цена по датам с ${rows[0].date} по ${rows[rows.length - 1].date}: от ${money(dataMin, currency)} до ${money(dataMax, currency)}`;
 
-  return `<svg viewBox="0 0 ${W} ${H}" class="price-chart" role="img" aria-label="${esc(rangeLabel)}">
-    <title>${esc(rangeLabel)}</title>
-    <text x="${PAD_X}" y="16" class="chart-label">${esc(money(max, currency))}</text>
-    <text x="${W - PAD_X}" y="16" text-anchor="end" class="chart-label">${esc(money(min, currency))}</text>
+  // min-width в пикселях viewBox: на узком экране график прокручивается в своём
+  // масштабе, а не сжимается до нечитаемых подписей.
+  return `<svg viewBox="0 0 ${W} ${H}" class="price-chart" style="min-width:${W}px" role="img" aria-label="${esc(rangeLabel)}">
+    ${grid.join("")}
+    ${vgrid}
     ${histLine}
     <path d="${line}" class="chart-line"></path>
     ${dots}
+    ${priceLabels}
     ${dayLabels}
   </svg>`;
+}
+
+// На узком экране график прокручивается по горизонтали — показываем выбранную
+// дату в центре видимой области, иначе выделение остаётся за правым краем.
+function centerChartOnCurrent() {
+  const box = $("#chart");
+  const svg = box && box.querySelector("svg");
+  const dot = box && box.querySelector(".dot-current");
+  if (!box || !svg || !dot) return;
+  if (box.scrollWidth <= box.clientWidth + 1) return; // нечего прокручивать
+  const vb = svg.viewBox.baseVal;
+  if (!vb || !vb.width) return;
+  const scale = svg.getBoundingClientRect().width / vb.width;
+  const cx = Number(dot.getAttribute("cx")) * scale;
+  const max = box.scrollWidth - box.clientWidth;
+  box.scrollLeft = Math.max(0, Math.min(cx - box.clientWidth / 2, max));
 }
 
 function chartNote(data) {
@@ -232,7 +324,7 @@ function chartNote(data) {
   const history = (Array.isArray(data.history) ? data.history : [])
     .map((h) => priceOf(h))
     .filter((p) => p != null);
-  const parts = ["Точки — цена по датам, крупная — выбранный день. Нажмите на точку, чтобы открыть поиск билета на эту дату на Авиасейлс."];
+  const parts = ["Точки — цена по датам, подписана рядом; крупная — выбранный день. Нажмите на точку, чтобы открыть поиск билета на эту дату на Авиасейлс."];
   if (history.length) {
     parts.push(`Пунктир — лучшая из наших замеров: ${money(Math.min(...history), currency)}.`);
     parts.push(`Замеров: ${history.length}.`);
@@ -266,6 +358,7 @@ function render(result, ctx) {
   $("#result-meta").textContent = emptyNote(view);
   $("#current").innerHTML = offerCard(view);
   $("#chart").innerHTML = chart(view);
+  centerChartOnCurrent();
   $("#chart-note").textContent = chartNote(view);
   $("#disclaimer").textContent = typeof result.disclaimer === "string" ? result.disclaimer : "";
 }

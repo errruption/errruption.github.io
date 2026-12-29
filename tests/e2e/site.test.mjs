@@ -50,9 +50,13 @@ function serve() {
 
 let server, base, browser;
 
+// Браузер удобной версии: штатный из Playwright, либо явно заданный через CHROME_PATH
+// (в CI и на машинах, где скачан другой билд Chromium).
+const LAUNCH = process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {};
+
 test.before(async () => {
   ({ server, url: base } = await serve());
-  browser = await chromium.launch();
+  browser = await chromium.launch(LAUNCH);
 });
 
 test.after(async () => {
@@ -164,6 +168,45 @@ test("точки графика — ссылки на покупку на эту
   assert.ok(links.some((h) => h.includes("/PEE3112MOW1")));
   const days = await page.$$eval("#chart text.chart-day", (els) => els.map((e) => e.textContent));
   assert.deepEqual(days, ["29", "31", "03"]);
+  await context.close();
+});
+
+test("у точек подписаны цены, тултипов с диапазоном нет, сетка нарисована", async () => {
+  const context = await browser.newContext({ locale: "ru-RU" });
+  const { page } = await openPage(context);
+  await page.fill('input[name="origin"]', "PEE");
+  await page.fill('input[name="destination"]', "MOW");
+  await page.fill('input[name="date"]', "2026-12-31");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector(".flight");
+
+  // (а) подписи цен рядом с точками: по одной на дату, видны, в формате ru-RU
+  const labels = page.locator("#chart text.chart-price");
+  assert.equal(await labels.count(), 3);
+  assert.equal(await page.locator("#chart a.chart-point").count(), 3);
+  for (let i = 0; i < 3; i += 1) {
+    const box = await labels.nth(i).boundingBox();
+    assert.ok(box && box.width > 0 && box.height > 0, `подпись ${i} должна быть видимой`);
+    const visible = await labels.nth(i).evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return cs.visibility !== "hidden" && cs.display !== "none" && parseFloat(cs.opacity || "1") > 0;
+    });
+    assert.ok(visible, `подпись ${i} не должна быть скрыта стилями`);
+  }
+  const digits = (s) => s.replace(/[\s\u00a0\u202f]/g, "");
+  const texts = await labels.allTextContents();
+  assert.deepEqual(texts.map(digits), ["5100", "3194", "4300"]);
+  // разделитель разрядов — именно неразрывный пробел, а не обычный
+  assert.match(texts[0], /5\u00a0100/);
+
+  // (б) тултипов нет: ни <title> у svg, ни вложенных <title> в точках-ссылках
+  assert.equal(await page.locator("#chart svg title").count(), 0);
+  assert.equal(await page.locator("#chart a.chart-point title").count(), 0);
+  assert.equal(await page.locator("#chart [role='tooltip']").count(), 0);
+
+  // (в) сетка: горизонтальные линии и подписи оси цен
+  assert.ok(await page.locator("#chart line.grid-line").count() >= 2, "должно быть минимум 2 линии сетки");
+  assert.ok(await page.locator("#chart text.chart-tick").count() >= 2, "должны быть подписи оси цен");
   await context.close();
 });
 

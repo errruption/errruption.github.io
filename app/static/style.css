@@ -245,12 +245,19 @@ input:focus { outline: none; border-color: var(--accent); }
 }
 
 .chart { margin: 8px 0 4px; overflow-x: auto; min-width: 0; }
-.price-chart { width: 100%; height: auto; }
+.price-chart { width: 100%; height: auto; display: block; }
+.grid-line { stroke: var(--line); stroke-width: 1; opacity: .85; }
+.grid-v { stroke-dasharray: 2 4; opacity: .5; }
+.chart-tick { fill: var(--muted); font-size: 10px; }
 .chart-line { fill: none; stroke: var(--accent); stroke-width: 2; }
 .hist-line { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 6; opacity: .45; }
 .dot { fill: var(--accent); opacity: .55; }
 .dot-current { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
-.chart-label { fill: var(--muted); font-size: 11px; }
+.chart-price {
+  fill: var(--muted); font-size: 11px;
+  paint-order: stroke; stroke: var(--panel); stroke-width: 4; stroke-linejoin: round;
+}
+.chart-price.current { fill: var(--text); font-weight: 700; }
 
 .flight {
   display: flex; gap: 20px; justify-content: space-between; flex-wrap: wrap;
@@ -290,13 +297,9 @@ input:focus { outline: none; border-color: var(--accent); }
 }
 .chip:hover { border-color: var(--accent); }
 
-/* Узкий экран: подписи графика не сжимаются до нечитаемых —
-   график прокручивается по горизонтали, вторая подпись даты скрыта. */
-@media (max-width: 600px) {
-  .price-chart { min-width: 420px; }
-  .chart-label { font-size: 13px; }
-  .chart-label-end { display: none; }
-}
+/* Узкий экран: минимальную ширину графика задаёт chart() по числу дат
+   (min-width в пикселях viewBox), поэтому подписи не сжимаются, а
+   контейнер прокручивается по горизонтали. */
 
 
 .chart-point { cursor: pointer; }
