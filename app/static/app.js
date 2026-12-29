@@ -14,16 +14,16 @@ const AIRLINES = {
 
 // Сайты авиакомпаний: где известен формат поиска — сразу с маршрутом и датой.
 const AIRLINE_SITES = {
-  SU: (o, d, day) => `https://www.aeroflot.ru/ru-ru/booking?from=${o}&to=${d}&date=${day}`,
-  S7: (o, d, day) => `https://www.s7.ru/ru/flights/?from=${o}&to=${d}&date=${day}`,
-  DP: () => "https://www.pobeda.aero/",
+  SU: (o, d, day) => `https://www.aeroflot.ru/sb/search/?from=${o}&to=${d}&date=${day}&cabin=economy&adults=1`,
+  S7: () => "https://www.s7.ru/",
+  DP: () => "https://www.flypobeda.ru/",
   U6: () => "https://www.uralairlines.ru/",
-  WZ: () => "https://azimuth.aero/",
+  WZ: () => "https://azimuth.ru/",
   N4: () => "https://nordwindairlines.ru/",
-  FV: () => "https://www.rossiya-airlines.com/",
+  FV: () => "https://www.rossiya-airlines.ru/",
   "5N": () => "https://flysmartavia.com/",
-  IO: () => "https://www.iraero.ru/",
-  R3: () => "https://yakutia.aero/",
+  IO: () => "https://iraero.ru/",
+  R3: () => "https://www.yakutia.aero/",
   UT: () => "https://www.utair.ru/",
   B2: () => "https://belavia.by/",
   KC: () => "https://airastana.com/",
