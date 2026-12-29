@@ -23,7 +23,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 24px;
+  padding: 11px 20px;
   border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
@@ -43,23 +43,59 @@ body {
 }
 
 main {
-  max-width: 1000px;
+  max-width: 1160px;
   margin: 0 auto;
-  padding: 24px;
+  padding: 10px 16px 12px;
   display: grid;
-  gap: 20px;
+  gap: 9px;
 }
 
 .panel {
+  position: relative;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 18px;
+  border-radius: 12px;
+  padding: 10px 13px;
   min-width: 0; /* график скроллится внутри, а не растягивает страницу */
 }
 
-.panel h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
-.panel-head { display: flex; justify-content: space-between; align-items: baseline; }
+.panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+
+/* Кнопка-иконка ⓘ и её всплывающее пояснение внутри блока. */
+.info-btn {
+  flex: 0 0 auto;
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: #12161d;
+  color: var(--muted);
+  font: 600 12px/1 Georgia, serif;
+  font-style: italic;
+  cursor: pointer;
+  display: grid; place-items: center;
+}
+.info-btn:hover, .info-btn[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
+
+.info-pop {
+  position: absolute;
+  z-index: 8;
+  top: 40px;
+  right: 12px;
+  left: 12px;
+  max-width: 640px;
+  margin-left: auto;
+  padding: 10px 12px;
+  background: #0f1319;
+  border: 1px solid #33404f;
+  border-radius: 10px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .5);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  max-height: 44vh;
+  overflow: auto;
+}
 
 .grid {
   display: grid;
@@ -67,6 +103,17 @@ main {
   gap: 12px;
   align-items: end;
 }
+
+/* Форма: три поля в строку и две кнопки справа. */
+#quote-form.grid {
+  grid-template-columns: 1.15fr 1.15fr 1fr auto auto;
+  gap: 10px;
+  margin: 0;
+}
+
+.label-text { display: block; }
+.label-note { color: #6f7a8d; font-size: 11px; font-weight: 400; margin-left: 4px; }
+
 
 label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
 
@@ -218,11 +265,41 @@ input:focus { outline: none; border-color: var(--accent); }
 .table-wrap tr:last-child td { border-bottom: none; }
 .table-wrap tr.best td { color: var(--accent); }
 .table-wrap tr.current-day td { background: #1a2330; font-weight: 600; }
-.panel h3 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 500; }
+.panel h3 { font-size: 13px; margin: 10px 0 4px; color: var(--text); font-weight: 600; }
 
-.muted { color: var(--muted); font-size: 13px; }.hint { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+.muted { color: var(--muted); font-size: 12.5px; }
+.hint { color: var(--muted); font-size: 12px; margin: 5px 0 0; }
+.hint-strong { color: #b9c2d4; font-size: 12.5px; margin-top: 7px; }
 .hidden { display: none !important; }
 .error { color: var(--danger); font-size: 13px; }
+
+/* Подпись месяца над графиком и пометка про дату вне месяца. */
+.month-caption {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  margin: 0 0 2px; font-size: 12.5px; color: var(--text);
+}
+.month-off {
+  color: var(--warn); font-size: 11.5px;
+  border: 1px solid #4a3d22; border-radius: 999px; padding: 1px 8px;
+}
+
+.saved-head { display: flex; align-items: center; gap: 6px; }
+.saved-head h3 { margin: 0; color: var(--muted); font-weight: 500; }
+
+/* «Как это работает» — свёрнутый блок внизу страницы. */
+.how { padding: 0; }
+.how summary {
+  cursor: pointer; list-style: none;
+  padding: 8px 13px; font-size: 13px; color: var(--muted);
+}
+.how summary::-webkit-details-marker { display: none; }
+.how summary::after { content: " ▾"; }
+.how[open] summary::after { content: " ▴"; }
+.how summary:hover { color: var(--text); }
+.how-body { padding: 0 14px 12px; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.how-body h3 { color: var(--text); margin: 10px 0 3px; }
+.how-body p { margin: 0; }
+
 
 .toast {
   position: fixed;
@@ -239,9 +316,16 @@ input:focus { outline: none; border-color: var(--accent); }
 .toast.err { border-color: #5a2c2c; color: #ffb3b3; }
 
 @media (max-width: 600px) {
-  .top { flex-wrap: wrap; }
-  main { padding: 14px; }
+  .top { flex-wrap: wrap; padding: 12px 14px; }
+  main { padding: 10px 10px 14px; gap: 10px; }
   .sub { display: none; }
+  .panel { padding: 12px; }
+  #quote-form.grid { grid-template-columns: 1fr; }
+  .info-pop { left: 0; right: 0; top: 38px; max-height: 56vh; }
+  /* График прокручивается: края мягко затухают, чтобы обрезанные подписи
+     не выглядели обрубленными цифрами. */
+  .chart { mask-image: linear-gradient(90deg, transparent 0, #000 30px, #000 calc(100% - 30px), transparent 100%); }
+  .month-caption { font-size: 12px; }
 }
 
 .chart { margin: 8px 0 4px; overflow-x: auto; min-width: 0; }
@@ -255,14 +339,21 @@ input:focus { outline: none; border-color: var(--accent); }
 .dot-current { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
 .chart-price {
   fill: var(--muted); font-size: 11px;
-  paint-order: stroke; stroke: var(--panel); stroke-width: 4; stroke-linejoin: round;
+  paint-order: stroke; stroke: var(--panel); stroke-width: 5; stroke-linejoin: round;
 }
 .chart-price.current { fill: var(--text); font-weight: 700; }
 
+/* Цена у точки — ссылка на Авиасейлс, точка и число дня — выбор даты. */
+.chart-price-link { cursor: pointer; }
+.chart-price-link:hover .chart-price { fill: var(--text); }
+.delta { font-size: 9px; font-weight: 400; }
+.delta.down { fill: var(--accent); }
+.delta.up { fill: var(--danger); }
+
 .flight {
   display: flex; gap: 20px; justify-content: space-between; flex-wrap: wrap;
-  border: 1px solid var(--line); border-radius: 14px;
-  background: var(--panel); padding: 16px 18px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); padding: 10px 14px;
 }
 .flight-info { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
 .airline { display: flex; gap: 10px; align-items: center; min-width: 170px; }
@@ -284,13 +375,13 @@ input:focus { outline: none; border-color: var(--accent); }
 }
 .tag.direct { color: var(--accent); border-color: #2c4a3a; }
 .flight-buy { text-align: right; display: flex; flex-direction: column; gap: 4px; }
-.flight-buy .price { font-size: 26px; font-weight: 700; color: var(--text); }
+.flight-buy .price { font-size: 23px; font-weight: 700; color: var(--text); }
 .flight-buy .price.bad { color: var(--danger); }
 .price-note { color: var(--muted); font-size: 12px; }
 .flight-buy .card-actions { justify-content: flex-end; margin-top: 6px; }
 
-.saved { margin-top: 14px; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.saved { margin-top: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   background: var(--panel); color: var(--text); border: 1px solid var(--line);
   border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: pointer;
@@ -304,5 +395,5 @@ input:focus { outline: none; border-color: var(--accent); }
 
 .chart-point { cursor: pointer; }
 .dot-hit { fill: transparent; }
-.chart-day { fill: var(--muted); font-size: 9px; }
+.chart-day { fill: var(--muted); font-size: 9px; cursor: pointer; }
 .chart-day.current { fill: var(--accent); font-weight: 700; }

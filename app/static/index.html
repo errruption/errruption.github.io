@@ -16,8 +16,17 @@
   </header>
 
   <main>
-    <section class="panel">
-      <h2>Проверить рейс</h2>
+    <section class="panel" id="search-panel">
+      <div class="panel-head">
+        <h2>Проверить рейс</h2>
+        <button class="info-btn" type="button" aria-expanded="false" aria-controls="info-form"
+                aria-label="Что это за блок">i</button>
+      </div>
+      <div class="info-pop hidden" id="info-form" role="note">
+        Введите город словом или кодом IATA. Как только выбраны оба города, показываем матрицу цен
+        на ближайший месяц кэша — один запрос к API. Дата необязательна: выберете день — покажем рейс на него.
+      </div>
+
       <form id="quote-form" class="grid">
         <label>Откуда<span class="place-field">
           <input name="origin" maxlength="60" placeholder="Город или код" autocomplete="off" spellcheck="false"
@@ -31,35 +40,111 @@
                  aria-haspopup="listbox" required>
           <div id="destination-places" class="ac-list hidden" role="listbox" aria-label="Города и коды IATA"></div>
         </span></label>
-        <label>Дата вылета<input type="date" name="date" required></label>
+        <label><span class="label-text">Дата вылета <span class="label-note">необязательно</span></span><input type="date" name="date"></label>
         <button class="btn primary" type="submit">Проверить</button>
         <button class="btn" type="button" id="reset-btn">Сбросить</button>
       </form>
+
+      <p class="hint hint-strong">Маршрут → сразу матрица цен на месяц. Дата необязательна:
+        выберете день — покажем рейс.</p>
       <p class="hint">Можно ввести название города («Пермь», «перем») или код IATA. Цена — из кэша
         поисков Авиасейлс, не живая котировка.</p>
+
       <div id="saved" class="saved hidden">
-        <h3>Мои запросы</h3>
+        <div class="saved-head">
+          <h3>Мои запросы</h3>
+          <button class="info-btn" type="button" aria-expanded="false" aria-controls="info-saved"
+                  aria-label="Что это за блок">i</button>
+        </div>
+        <div class="info-pop hidden" id="info-saved" role="note">
+          Хранятся только в вашем браузере (localStorage) и на сервер не уходят.
+        </div>
         <div id="saved-list" class="chips"></div>
       </div>
     </section>
 
     <section id="result" class="panel hidden" aria-live="polite">
       <div class="panel-head">
-        <h2 id="result-title">Результат</h2>
-        <span id="result-meta" class="muted"></span>
+        <h2 id="result-title">Рейс</h2>
+        <button class="info-btn" type="button" aria-expanded="false" aria-controls="info-flight"
+                aria-label="Что это за блок">i</button>
       </div>
+      <div class="info-pop hidden" id="info-flight" role="note">
+        Самый дешёвый перелёт на выбранную дату из кэша поисков Авиасейлс: авиакомпания, номер, время.
+        Это не оферта — при переходе цена пересчитается. «Купить на Авиасейлс» открывает партнёрскую
+        ссылку с маркером (на вашу цену это не влияет, мы можем получить комиссию).
+        «На сайте авиакомпании» ведёт на сайт перевозчика.
+      </div>
+      <span id="result-meta" class="muted"></span>
       <div id="current" class="cards"></div>
+    </section>
 
-      <h3>Цена по датам и история</h3>
+    <section id="matrix" class="panel hidden">
+      <div class="panel-head">
+        <h2 id="matrix-title">Цены по датам</h2>
+        <button class="info-btn" type="button" aria-expanded="false" aria-controls="info-matrix"
+                aria-label="Что это за блок">i</button>
+      </div>
+      <div class="info-pop hidden" id="info-matrix" role="note">
+        Ближайший месяц, который есть в кэше Авиасейлс (другие месяцы кэш не отдаёт). Одна цена на дату —
+        самый дешёвый найденный билет; мы его не выбираем и не отфильтровываем. Цены подписаны у точек;
+        клик по цене — открыть поиск на Авиасейлс на эту дату, клик по точке или числу дня — выбрать дату
+        и показать рейс. Пунктир — лучшая из наших прошлых замеров. ▼/▲ — изменение к нашему замеру
+        7 дней назад, если он был. Запросы обезличенные: идут с нашего сервера в общий кэш цен, без ваших
+        куки и аккаунта; цену двигают покупки, а не просмотры.
+      </div>
+      <p class="month-caption">
+        <span id="month-label"></span>
+        <span id="month-off" class="month-off hidden">выбранная дата вне месяца кэша</span>
+      </p>
       <div id="chart" class="chart"></div>
       <p id="chart-note" class="hint"></p>
-
-      <p id="disclaimer" class="hint"></p>
     </section>
 
     <section id="empty" class="panel">
       <p class="muted">Введите маршрут и дату. Данные появятся здесь.</p>
     </section>
+
+    <details class="panel how" id="how">
+      <summary>Как это работает</summary>
+      <div class="how-body">
+        <h3>Что показываем</h3>
+        <p>Цены в одну сторону из кэша поисков Авиасейлс. Мы не продаём и не бронируем билеты —
+          показываем, сколько стоил перелёт в кэше, и отправляем на сайт продавца.</p>
+
+        <h3>Как ищем</h3>
+        <p>Маршрут → один запрос и матрица цен на месяц. Выбранная дата → ещё один запрос и карточка рейса.
+          Наружу уходят только коды IATA, дата и валюта — описания «билет из Перми в Москву» нет.</p>
+
+        <h3>Что значит цена</h3>
+        <p>Самая дешёвая находка на дату из кэша. Это не оферта: на сайте продавца цена пересчитается.</p>
+
+        <h3>Почему одна цена на дату</h3>
+        <p>Кэш отдаёт по одной, самой низкой цене на день. Варианты с пересадками и без, разные
+          авиакомпании — всё сводится к минимуму, мы его не отбираем и не фильтруем.</p>
+
+        <h3>Какой месяц</h3>
+        <p>Ближайший месяц, который есть в кэше Авиасейлс: другие месяцы он не отдаёт. Месяц подписан над
+          графиком, а выбранная дата может оказаться вне его.</p>
+
+        <h3>Что произойдёт при клике</h3>
+        <p>Цена → поиск на Авиасейлс на эту дату в новой вкладке. Ссылка партнёрская, с маркером:
+          комиссия на вашу цену не влияет. Точка или число дня → карточка рейса на эту дату.
+          Кнопка авиакомпании → сайт перевозчика.</p>
+
+        <h3>Что храним</h3>
+        <p>Свои прошлые замеры — чтобы показать историю и разницу за 7 дней. «Мои запросы» лежат только
+          в вашем браузере (localStorage) и на сервер не уходят. Аккаунтов, куки-трекинга и профилей нет.</p>
+
+        <h3>Обезличенность</h3>
+        <p>Запросы идут с нашего сервера в общий кэш цен, а не от имени пользователя. Цену двигают покупки,
+          а не просмотры: смотреть можно сколько угодно.</p>
+
+        <h3>Зачем нам это</h3>
+        <p>Сервис живёт на партнёрские переходы. Если билет не нужен — просто посмотрите цены, это ничего
+          не стоит.</p>
+      </div>
+    </details>
   </main>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>

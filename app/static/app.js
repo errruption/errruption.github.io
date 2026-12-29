@@ -185,7 +185,9 @@ function chart(data) {
   (Array.isArray(data.window) ? data.window : []).forEach((row) => {
     const price = priceOf(row);
     if (price == null || typeof row.date !== "string" || !row.date) return;
-    rows.push({ date: row.date, price, transfers: Number(row.transfers) || 0 });
+    const prevRaw = Number(row.prev_price);
+    const prev = Number.isFinite(prevRaw) && prevRaw > 0 ? prevRaw : null;
+    rows.push({ date: row.date, price, transfers: Number(row.transfers) || 0, prev });
   });
   if (!rows.length) return `<p class="muted">Нет цен по датам — график не построить.</p>`;
 
@@ -196,9 +198,9 @@ function chart(data) {
     .filter((p) => p != null);
 
   // Ширина растёт с числом дат: подписи цен у точек не должны налезать.
-  const STEP_X = 28, PAD_L = 54, PAD_R = 26, PAD_TOP = 44, PAD_BOTTOM = 46;
+  const STEP_X = 35, PAD_L = 54, PAD_R = 26, PAD_TOP = 40, PAD_BOTTOM = 42;
   const W = Math.max(560, PAD_L + PAD_R + Math.max(rows.length - 1, 1) * STEP_X);
-  const H = 312;
+  const H = 242;
 
   const values = rows.map((r) => r.price).concat(history);
   const dataMin = Math.min(...values), dataMax = Math.max(...values);
@@ -212,36 +214,66 @@ function chart(data) {
 
   const step = niceStep(hi - lo, 5);
   const grid = [];
+  const tickRects = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const gy = y(v);
     grid.push(`<line x1="${PAD_L}" x2="${W - PAD_R}" y1="${gy.toFixed(1)}" y2="${gy.toFixed(1)}" class="grid-line"></line>`);
-    grid.push(`<text x="${PAD_L - 8}" y="${(gy + 3.5).toFixed(1)}" text-anchor="end" class="chart-tick">${esc(plainNumber(v))}</text>`);
+    const tickText = plainNumber(v);
+    grid.push(`<text x="${PAD_L - 8}" y="${(gy + 3.5).toFixed(1)}" text-anchor="end" class="chart-tick">${esc(tickText)}</text>`);
+    tickRects.push({ x0: PAD_L - 8 - tickText.length * 6, x1: PAD_L - 8, y0: gy - 8, y1: gy + 4 });
   }
   const vgrid = rows.map((r, i) => (i && i % 7 === 0
     ? `<line x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="${PAD_TOP}" y2="${H - PAD_BOTTOM}" class="grid-line grid-v"></line>`
     : "")).join("");
 
   const line = rows.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r.price).toFixed(1)}`).join(" ");
+  // Цена подписана ссылкой на Авиасейлс, точка и число дня — кнопки выбора даты.
+  const buyHref = (r) => `https://www.aviasales.ru/search/${origin}${r.date.slice(8, 10)}${r.date.slice(5, 7)}${destination}1`;
   const dots = rows.map((r, i) => {
     const isCurrent = r.date === data.date;
     const radius = isCurrent ? 5 : rows.length === 1 ? 4 : 3;
-    const href = `https://www.aviasales.ru/search/${origin}${r.date.slice(8, 10)}${r.date.slice(5, 7)}${destination}1`;
-    return `<a class="chart-point" href="${esc(href)}" target="_blank" rel="noopener"
-        aria-label="Купить билет на ${esc(r.date)} за ${esc(money(r.price, currency))}${r.transfers ? ", пересадок " + r.transfers : ", прямой"}">
+    return `<g class="chart-point${isCurrent ? " is-current" : ""}" data-date="${esc(r.date)}"
+        role="button" tabindex="0"
+        aria-label="Выбрать дату ${esc(humanDate(r.date))}, ${esc(money(r.price, currency))}${r.transfers ? ", пересадок " + r.transfers : ", прямой"}">
         <circle cx="${x(i).toFixed(1)}" cy="${y(r.price).toFixed(1)}" r="11" class="dot-hit"></circle>
         <circle cx="${x(i).toFixed(1)}" cy="${y(r.price).toFixed(1)}"
           r="${radius}" class="${isCurrent ? "dot-current" : "dot"}"></circle>
-      </a>`;
+      </g>`;
   }).join("");
 
   // Подписи цен раскладываем по трём вертикалям — над точкой, выше и под точкой —
   // и ставим только свободную: соседние подписи не должны пересекаться. Приоритет
   // у выбранной даты, минимума и максимума: их подписываем всегда (best effort).
   // Зазор 6 = 2px воздуха + по 2px обводки-гало с каждой стороны: подписи не слипаются.
+  // Пунктир лучшего замера: подпись, легшая на него, читается хуже — считаем
+  // это мягким конфликтом и сначала пробуем другую вертикаль.
+  const histMin = history.length ? Math.min(...history) : null;
+  const histY = histMin != null ? y(histMin) : null;
+
+  // Сегменты линии: подпись, через которую проходит график, читается хуже.
+  const segs = [];
+  for (let i = 0; i + 1 < rows.length; i += 1) {
+    segs.push([x(i), y(rows[i].price), x(i + 1), y(rows[i + 1].price)]);
+  }
+  const crossesLine = (rect) => segs.some(([xa, ya, xb, yb]) => {
+    const x0 = Math.max(Math.min(xa, xb), rect.x0);
+    const x1 = Math.min(Math.max(xa, xb), rect.x1);
+    if (x0 > x1) return false;
+    const at = (xx) => (xb === xa ? ya : ya + ((xx - xa) / (xb - xa)) * (yb - ya));
+    const p = at(x0), q = at(x1);
+    return Math.min(p, q) < rect.y1 + 1 && Math.max(p, q) > rect.y0 - 1;
+  });
+
   const GLYPH_W = 6.4, LABEL_GAP = 6;
   const priceText = rows.map((r) => plainNumber(r.price));
+  // ▼ — дешевле нашего замера 7 дней назад, ▲ — дороже. Место под значок
+  // закладываем в ширину, иначе дельта снова столкнёт соседние подписи.
+  const deltaOf = (r) => (r.prev == null || r.prev === r.price ? "" : r.price < r.prev ? "down" : "up");
+  const labelW = (i) => Math.round(priceText[i].length * GLYPH_W + (deltaOf(rows[i]) ? 8 : 0));
+  // Слева подписи не заходят в зону подписей оси цен (иначе «8 200» ложится на «10 000»).
+  const LABEL_LEFT = PAD_L - 6;
   const labelRect = (cx, baseline, w) => {
-    const tx = Math.min(Math.max(cx, w / 2 + 2), W - w / 2 - 2);
+    const tx = Math.min(Math.max(cx, w / 2 + LABEL_LEFT), W - w / 2 - 2);
     return { tx, x0: tx - w / 2, x1: tx + w / 2, y0: baseline - 9, y1: baseline + 3 };
   };
   const collide = (a, b) =>
@@ -250,18 +282,31 @@ function chart(data) {
   const placed = [];
   const chosen = new Map();
 
+  // Сначала ищем свободную вертикаль не на пунктире; если такой нет — берём
+  // свободную на пунктире; подпись поверх соседней ставим только для выбранной
+  // даты, минимума и максимума.
   const tryPlace = (i, force) => {
     const cy = y(rows[i].price);
-    const w = Math.round(priceText[i].length * GLYPH_W);
+    const w = labelW(i);
     let fallback = null;
-    for (const dy of [-10, -25, 17]) {
+    for (const dy of [-10, -25, -40, 17, 32]) {
       const rect = labelRect(x(i), cy + dy, w);
-      if (rect.x0 < 2 || rect.x1 > W - 2 || rect.y0 < 2 || rect.y1 > H - 2) continue;
-      const hits = placed.reduce((n, p) => n + (collide(rect, p) ? 1 : 0), 0);
-      if (!hits) { chosen.set(i, rect); placed.push(rect); return true; }
-      if (!fallback || hits < fallback.hits) fallback = { rect, hits };
+      if (rect.x0 < LABEL_LEFT || rect.x1 > W - 2 || rect.y0 < 2 || rect.y1 > H - 2) continue;
+      const clashes = placed.reduce((n, p) => n + (collide(rect, p) ? 1 : 0), 0);
+      const onHist = histY != null && rect.y0 < histY + 1 && rect.y1 > histY - 1;
+      const onLine = crossesLine(rect);
+      const nearTick = tickRects.some((t) => rect.x0 < t.x1 + 3 && t.x0 < rect.x1 + 3
+        && rect.y0 < t.y1 + 2 && t.y0 < rect.y1 + 2);
+      const score = clashes * 10 + (onHist ? 1 : 0) + (onLine ? 1 : 0) + (nearTick ? 1 : 0);
+      if (!score) { chosen.set(i, rect); placed.push(rect); return true; }
+      if (!fallback || score < fallback.score) fallback = { rect, score };
     }
-    if (force && fallback) { chosen.set(i, fallback.rect); placed.push(fallback.rect); return true; }
+    // score < 10 — значит, соседних подписей не задевает (пунктир и линия допустимы).
+    if (fallback && (force || fallback.score < 10)) {
+      chosen.set(i, fallback.rect);
+      placed.push(fallback.rect);
+      return true;
+    }
     return false;
   };
 
@@ -274,14 +319,21 @@ function chart(data) {
   const priceLabels = rows.map((r, i) => {
     const rect = chosen.get(i);
     if (!rect) return "";
-    return `<text x="${rect.tx.toFixed(1)}" y="${(rect.y1 - 3).toFixed(1)}" text-anchor="middle"
-      class="chart-price${r.date === data.date ? " current" : ""}">${esc(priceText[i])}</text>`;
+    const delta = deltaOf(r);
+    const arrow = delta
+      ? `<tspan class="delta ${delta}" dx="2">${delta === "down" ? "▼" : "▲"}</tspan>`
+      : "";
+    return `<a class="chart-price-link" href="${esc(buyHref(r))}" target="_blank" rel="noopener noreferrer"
+        aria-label="Купить билет на ${esc(humanDate(r.date))} за ${esc(money(r.price, currency))} — откроется Авиасейлс">
+        <text x="${rect.tx.toFixed(1)}" y="${(rect.y1 - 3).toFixed(1)}" text-anchor="middle"
+          class="chart-price${r.date === data.date ? " current" : ""}">${esc(priceText[i])}${arrow}</text>
+      </a>`;
   }).join("");
 
   const dayLabels = rows.map((r, i) => `<text x="${x(i).toFixed(1)}" y="${H - 12}" text-anchor="middle"
-      class="chart-day${r.date === data.date ? " current" : ""}">${esc(r.date.slice(8, 10))}</text>`).join("");
+      class="chart-day${r.date === data.date ? " current" : ""}" data-date="${esc(r.date)}"
+      role="button" tabindex="0" aria-label="Выбрать дату ${esc(humanDate(r.date))}">${esc(r.date.slice(8, 10))}</text>`).join("");
 
-  const histMin = history.length ? Math.min(...history) : null;
   const histLine = histMin != null
     ? `<line x1="${PAD_L}" x2="${W - PAD_R}" y1="${y(histMin).toFixed(1)}" y2="${y(histMin).toFixed(1)}" class="hist-line"></line>`
     : "";
@@ -321,10 +373,13 @@ function centerChartOnCurrent() {
 
 function chartNote(data) {
   const currency = data.currency;
+  const rows = Array.isArray(data.window) ? data.window : [];
+  const withPrev = rows.filter((row) => row && row.prev_price != null).length;
   const history = (Array.isArray(data.history) ? data.history : [])
     .map((h) => priceOf(h))
     .filter((p) => p != null);
-  const parts = ["Точки — цена по датам, подписана рядом; крупная — выбранный день. Нажмите на точку, чтобы открыть поиск билета на эту дату на Авиасейлс."];
+  const parts = ["Цена подписана у точки: клик по цене открывает поиск на Авиасейлс на эту дату, клик по точке или числу дня выбирает дату и показывает рейс."];
+  if (withPrev) parts.push("▼ — дешевле, ▲ — дороже, чем наш замер 7 дней назад.");
   if (history.length) {
     parts.push(`Пунктир — лучшая из наших замеров: ${money(Math.min(...history), currency)}.`);
     parts.push(`Замеров: ${history.length}.`);
@@ -344,34 +399,69 @@ function emptyNote(data) {
   return "Билетов не нашлось — в кэше поисков нет цен на этот маршрут и дату.";
 }
 
-function render(result, ctx) {
-  const view = Object.assign({}, result, {
+// --- состояние и отрисовка ---
+
+const state = { origin: "", destination: "", date: "", key: "", data: null };
+
+const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь",
+  "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+
+// «2027-02» → «февраль 2027»
+function monthLabel(iso) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(iso || ""));
+  const index = m ? Number(m[2]) - 1 : -1;
+  return index >= 0 && index < 12 ? `${MONTHS[index]} ${m[1]}` : "";
+}
+
+function viewOf(result, ctx) {
+  return Object.assign({}, result, {
     origin: String(result.origin || ctx.origin || "").toUpperCase(),
     destination: String(result.destination || ctx.destination || "").toUpperCase(),
     date: String(result.date || ctx.date || ""),
+    month: typeof result.month === "string" ? result.month : "",
     currency: String(result.currency || "rub"),
   });
+}
 
+// Матрица цен по датам: подпись месяца, график, пояснение.
+function renderMatrix(view) {
+  $("#matrix").classList.remove("hidden");
   $("#empty").classList.add("hidden");
-  $("#result").classList.remove("hidden");
-  $("#result-title").textContent = `${view.origin} → ${view.destination}, ${view.date}`;
-  $("#result-meta").textContent = emptyNote(view);
-  $("#current").innerHTML = offerCard(view);
+  $("#matrix-title").textContent = `${view.origin} → ${view.destination}`;
+  const month = monthLabel(view.month);
+  $("#month-label").textContent = month
+    ? `Цены за ${month} — ближайший месяц в кэше Авиасейлс`
+    : "Цены по датам — ближайшие даты в кэше Авиасейлс";
+  const outside = Boolean(view.date && view.month && view.date.slice(0, 7) !== view.month);
+  $("#month-off").classList.toggle("hidden", !outside);
   $("#chart").innerHTML = chart(view);
   centerChartOnCurrent();
   $("#chart-note").textContent = chartNote(view);
-  $("#disclaimer").textContent = typeof result.disclaimer === "string" ? result.disclaimer : "";
+}
+
+// Карточка рейса на выбранную дату.
+function renderCard(view) {
+  $("#result").classList.remove("hidden");
+  $("#empty").classList.add("hidden");
+  const date = view.date ? `, ${humanDate(view.date)}` : "";
+  $("#result-title").textContent = `Рейс ${view.origin} → ${view.destination}${date}`;
+  $("#result-meta").textContent = emptyNote(view);
+  $("#current").innerHTML = offerCard(view);
 }
 
 function hideResult() {
   $("#result").classList.add("hidden");
+  $("#matrix").classList.add("hidden");
   $("#empty").classList.remove("hidden");
-  $("#result-title").textContent = "Результат";
+  $("#result-title").textContent = "Рейс";
   $("#result-meta").textContent = "";
   $("#current").textContent = "";
   $("#chart").textContent = "";
   $("#chart-note").textContent = "";
-  $("#disclaimer").textContent = "";
+  $("#month-label").textContent = "";
+  $("#month-off").classList.add("hidden");
+  state.data = null;
+  state.key = "";
 }
 
 // --- сохранённые запросы ---
@@ -452,8 +542,10 @@ $("#reset-btn").addEventListener("click", () => {
     activeRequest.silent = true;
     activeRequest.controller.abort();
   }
+  clearTimeout(autoTimer);
   $("#quote-form").reset();
   placeClosers.forEach((fn) => fn());
+  closeInfo();
   hideResult();
 });
 
@@ -732,6 +824,7 @@ function initPlaceField(input) {
     if (!row) return;
     input.value = row.code;
     close();
+    scheduleMatrix(); // выбрали город из списка — возможно, маршрут готов
   }
 
   function refresh() {
@@ -859,6 +952,77 @@ function requestSubmit(form) {
   form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
 }
 
+// Один запрос к /quote: маршрут обязателен, дата — нет. Без даты показываем только
+// матрицу месяца, с датой — матрицу и карточку рейса.
+async function fetchQuote(origin, destination, date, button) {
+  clearTimeout(autoTimer);
+  if (activeRequest) activeRequest.controller.abort(); // старый запрос больше не нужен
+  const request = timedRequest();
+  request.id = ++requestSeq;
+  request.silent = false;
+  request.button = button || null;
+  activeRequest = request;
+  if (button) button.disabled = true;
+
+  const params = new URLSearchParams({ origin, destination });
+  if (date) params.set("date", date);
+
+  try {
+    const res = await fetch(`${API_BASE}/quote?` + params, { signal: request.controller.signal });
+    const result = await res.json();
+    if (request.id !== requestSeq) return; // ответ устарел — молча отбрасываем
+    if (!res.ok || !result || typeof result !== "object" || result.error) {
+      throw new Error((result && result.error) || res.statusText || "ошибка сервера");
+    }
+    const view = viewOf(result, { origin, destination, date });
+    state.origin = origin;
+    state.destination = destination;
+    state.date = date;
+    state.key = `${origin}-${destination}`;
+    state.data = view;
+    renderMatrix(view);
+    if (date) {
+      renderCard(view);
+      saveQuery({ origin, destination, date });
+    } else {
+      $("#result").classList.add("hidden");
+    }
+  } catch (err) {
+    if (request.id !== requestSeq || request.silent) return;
+    if (err && err.name === "AbortError") {
+      toast(request.timedOut ? "Сервер не ответил за 15 секунд — попробуйте ещё раз." : "Запрос отменён.", true);
+      return;
+    }
+    toast("Не получилось: " + ((err && err.message) || err), true);
+  } finally {
+    clearTimeout(request.timer);
+    if (activeRequest === request) activeRequest = null;
+    if (request.id === requestSeq && request.button) request.button.disabled = false;
+  }
+}
+
+// Код IATA из поля либо пустая строка: слова («Пермь») автозапрос не запускают.
+function codeOf(value) {
+  const code = String(value || "").trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : "";
+}
+
+// Автозапрос матрицы: оба поля — валидные коды, маршрут новый, пауза 250 мс.
+let autoTimer = null;
+
+function scheduleMatrix() {
+  const form = $("#quote-form");
+  const origin = codeOf(form.elements.origin.value);
+  const destination = codeOf(form.elements.destination.value);
+  clearTimeout(autoTimer);
+  if (!origin || !destination) return;
+  if (`${origin}-${destination}` === state.key && state.data) return; // уже показан
+  autoTimer = setTimeout(() => { fetchQuote(origin, destination, ""); }, 250);
+}
+
+document.querySelectorAll('#quote-form input[name="origin"], #quote-form input[name="destination"]')
+  .forEach((input) => input.addEventListener("input", scheduleMatrix));
+
 $("#quote-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
@@ -879,43 +1043,68 @@ $("#quote-form").addEventListener("submit", async (event) => {
     form.elements.destination.focus();
     return;
   }
-  const origin = from.code;
-  const destination = to.code;
 
-  if (!origin || !destination || !date) {
-    toast("Заполните маршрут и дату.", true);
+  await fetchQuote(from.code, to.code, date, button);
+});
+
+// Клик по подписи цены — обычная ссылка на Авиасейлс, браузер открывает её сам.
+// Клик по точке или числу дня — выбор даты: поле даты и запрос карточки.
+function chooseDate(date) {
+  if (!date) return;
+  const form = $("#quote-form");
+  const origin = codeOf(form.elements.origin.value) || state.origin;
+  const destination = codeOf(form.elements.destination.value) || state.destination;
+  if (!origin || !destination) return;
+  form.elements.date.value = date;
+  requestSubmit(form);
+}
+
+$("#chart").addEventListener("click", (event) => {
+  if (event.target.closest("a.chart-price-link")) return;
+  const hit = event.target.closest("[data-date]");
+  if (!hit) return;
+  event.preventDefault();
+  chooseDate(hit.getAttribute("data-date"));
+});
+
+$("#chart").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const hit = event.target.closest("[data-date]");
+  if (!hit) return;
+  event.preventDefault();
+  chooseDate(hit.getAttribute("data-date"));
+});
+
+// --- всплывающие пояснения ⓘ ---
+
+function closeInfo(except) {
+  document.querySelectorAll(".info-btn[aria-expanded='true']").forEach((btn) => {
+    if (btn === except) return;
+    btn.setAttribute("aria-expanded", "false");
+    const pop = document.getElementById(btn.getAttribute("aria-controls"));
+    if (pop) pop.classList.add("hidden");
+  });
+}
+
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest(".info-btn");
+  if (btn) {
+    const open = btn.getAttribute("aria-expanded") === "true";
+    closeInfo(btn);
+    btn.setAttribute("aria-expanded", open ? "false" : "true");
+    const pop = document.getElementById(btn.getAttribute("aria-controls"));
+    if (pop) pop.classList.toggle("hidden", open);
     return;
   }
+  if (!event.target.closest(".info-pop")) closeInfo();
+});
 
-  if (activeRequest) activeRequest.controller.abort(); // старый запрос больше не нужен
-  const request = timedRequest();
-  request.id = ++requestSeq;
-  request.silent = false;
-  request.button = button;
-  activeRequest = request;
-  button.disabled = true;
-
-  const params = new URLSearchParams({ origin, destination, date });
-  try {
-    const res = await fetch(`${API_BASE}/quote?` + params, { signal: request.controller.signal });
-    const result = await res.json();
-    if (request.id !== requestSeq) return; // ответ устарел — молча отбрасываем
-    if (!res.ok || !result || typeof result !== "object" || result.error) {
-      throw new Error((result && result.error) || res.statusText || "ошибка сервера");
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    if (document.querySelector(".info-btn[aria-expanded='true']")) {
+      closeInfo();
+      event.preventDefault();
     }
-    render(result, { origin, destination, date });
-    saveQuery({ origin, destination, date });
-  } catch (err) {
-    if (request.id !== requestSeq || request.silent) return;
-    if (err && err.name === "AbortError") {
-      toast(request.timedOut ? "Сервер не ответил за 15 секунд — попробуйте ещё раз." : "Запрос отменён.", true);
-      return;
-    }
-    toast("Не получилось: " + ((err && err.message) || err), true);
-  } finally {
-    clearTimeout(request.timer);
-    if (activeRequest === request) activeRequest = null;
-    if (request.id === requestSeq) button.disabled = false; // только актуальный запрос снимает блокировку
   }
 });
 
