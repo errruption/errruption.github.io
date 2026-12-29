@@ -298,3 +298,8 @@ input:focus { outline: none; border-color: var(--accent); }
   .chart-label-end { display: none; }
 }
 
+
+.chart-point { cursor: pointer; }
+.dot-hit { fill: transparent; }
+.chart-day { fill: var(--muted); font-size: 9px; }
+.chart-day.current { fill: var(--accent); font-weight: 700; }

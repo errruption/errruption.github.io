@@ -141,3 +141,22 @@ test("чужие данные из localStorage не исполняются ка
   assert.equal(await page.evaluate(() => window.__xss || 0), 0);
   await context.close();
 });
+
+test("точки графика — ссылки на покупку на эту дату, внизу номера дней", async () => {
+  const context = await browser.newContext({ locale: "ru-RU" });
+  const { page } = await openPage(context);
+  await page.fill('input[name="origin"]', "PEE");
+  await page.fill('input[name="destination"]', "MOW");
+  await page.fill('input[name="date"]', "2026-12-31");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector(".flight");
+  const links = await page.$$eval("#chart a.chart-point", (els) =>
+    els.map((a) => a.getAttribute("href")));
+  assert.equal(links.length, 3);
+  assert.ok(links.every((h) => h.startsWith("https://www.aviasales.ru/search/PEE")));
+  assert.ok(links.some((h) => h.includes("/PEE2912MOW1")));
+  assert.ok(links.some((h) => h.includes("/PEE3112MOW1")));
+  const days = await page.$$eval("#chart text.chart-day", (els) => els.map((e) => e.textContent));
+  assert.deepEqual(days, ["29", "31", "03"]);
+  await context.close();
+});

@@ -174,11 +174,13 @@ function chart(data) {
   });
   if (!rows.length) return `<p class="muted">Нет цен по датам — график не построить.</p>`;
 
+  const origin = String(data.origin || "").toUpperCase();
+  const destination = String(data.destination || "").toUpperCase();
   const history = (Array.isArray(data.history) ? data.history : [])
     .map((h) => priceOf(h))
     .filter((p) => p != null);
 
-  const W = 640, H = 230, PAD_X = 34, PAD_TOP = 26, PAD_BOTTOM = 46;
+  const W = 640, H = 250, PAD_X = 34, PAD_TOP = 26, PAD_BOTTOM = 54;
   const values = rows.map((r) => r.price).concat(history);
   const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
   const single = rows.length === 1;
@@ -189,11 +191,20 @@ function chart(data) {
   const dots = rows.map((r, i) => {
     const isCurrent = r.date === data.date;
     const radius = isCurrent ? 5 : single ? 4 : 3;
-    return `<circle cx="${x(i).toFixed(1)}" cy="${y(r.price).toFixed(1)}"
-      r="${radius}" class="${isCurrent ? "dot-current" : "dot"}">
-      <title>${esc(r.date)}: ${esc(money(r.price, currency))}${r.transfers ? ", пересадок " + r.transfers : ", прямой"}</title>
-    </circle>`;
+    const href = `https://www.aviasales.ru/search/${origin}${r.date.slice(8, 10)}${r.date.slice(5, 7)}${destination}1`;
+    const hint = `${r.date}: ${money(r.price, currency)}${r.transfers ? ", пересадок " + r.transfers : ", прямой"} — открыть поиск на эту дату`;
+    return `<a class="chart-point" href="${esc(href)}" target="_blank" rel="noopener"
+        aria-label="Купить билет на ${esc(r.date)} за ${esc(money(r.price, currency))}">
+        <circle cx="${x(i).toFixed(1)}" cy="${y(r.price).toFixed(1)}" r="11" class="dot-hit"></circle>
+        <circle cx="${x(i).toFixed(1)}" cy="${y(r.price).toFixed(1)}"
+          r="${radius}" class="${isCurrent ? "dot-current" : "dot"}">
+          <title>${esc(hint)}</title>
+        </circle>
+      </a>`;
   }).join("");
+
+  const dayLabels = rows.map((r, i) => `<text x="${x(i).toFixed(1)}" y="${H - 10}" text-anchor="middle"
+      class="chart-day${r.date === data.date ? " current" : ""}">${esc(r.date.slice(8, 10))}</text>`).join("");
 
   const histMin = history.length ? Math.min(...history) : null;
   const histLine = histMin != null
@@ -204,10 +215,6 @@ function chart(data) {
   const rangeLabel = single
     ? `Цена на ${rows[0].date}: ${money(rows[0].price, currency)}`
     : `Цена по датам с ${rows[0].date} по ${rows[rows.length - 1].date}: от ${money(min, currency)} до ${money(max, currency)}`;
-  const dateLabels = single
-    ? `<text x="${W / 2}" y="${H - 8}" text-anchor="middle" class="chart-label">${esc(rows[0].date)}</text>`
-    : `<text x="${PAD_X}" y="${H - 8}" class="chart-label">${esc(rows[0].date)}</text>
-       <text x="${W - PAD_X}" y="${H - 8}" text-anchor="end" class="chart-label chart-label-end">${esc(rows[rows.length - 1].date)}</text>`;
 
   return `<svg viewBox="0 0 ${W} ${H}" class="price-chart" role="img" aria-label="${esc(rangeLabel)}">
     <title>${esc(rangeLabel)}</title>
@@ -216,7 +223,7 @@ function chart(data) {
     ${histLine}
     <path d="${line}" class="chart-line"></path>
     ${dots}
-    ${dateLabels}
+    ${dayLabels}
   </svg>`;
 }
 
@@ -225,7 +232,7 @@ function chartNote(data) {
   const history = (Array.isArray(data.history) ? data.history : [])
     .map((h) => priceOf(h))
     .filter((p) => p != null);
-  const parts = ["Точки — цена по датам, крупная — выбранный день."];
+  const parts = ["Точки — цена по датам, крупная — выбранный день. Нажмите на точку, чтобы открыть поиск билета на эту дату на Авиасейлс."];
   if (history.length) {
     parts.push(`Пунктир — лучшая из наших замеров: ${money(Math.min(...history), currency)}.`);
     parts.push(`Замеров: ${history.length}.`);
