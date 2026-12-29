@@ -26,6 +26,12 @@ const QUOTE = {
   ],
 };
 
+// Город есть в справочнике, но цен по нему нет: воркер отвечает пустотой.
+const UNSUPPORTED = {
+  origin: "PEE", destination: "UEN", date: "2027-01-05", days: 7,
+  current: null, window: [], history: [], requests: 2, unsupported: true,
+};
+
 function serve() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
@@ -54,12 +60,12 @@ test.after(async () => {
   server?.close();
 });
 
-async function openPage(context) {
+async function openPage(context, body = QUOTE) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("https://errruption-api.a73912618.workers.dev/quote**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(QUOTE) }));
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }));
   await page.goto(base, { waitUntil: "networkidle" });
   return { page, errors };
 }
@@ -158,5 +164,23 @@ test("точки графика — ссылки на покупку на эту
   assert.ok(links.some((h) => h.includes("/PEE3112MOW1")));
   const days = await page.$$eval("#chart text.chart-day", (els) => els.map((e) => e.textContent));
   assert.deepEqual(days, ["29", "31", "03"]);
+  await context.close();
+});
+
+test("город без цен — «билетов не нашлось», а не ошибка API", async () => {
+  const context = await browser.newContext({ locale: "ru-RU" });
+  const { page, errors } = await openPage(context, UNSUPPORTED);
+  await page.fill('input[name="origin"]', "PEE");
+  await page.fill('input[name="destination"]', "UEN");
+  await page.fill('input[name="date"]', "2027-01-05");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector(".flight", { timeout: 8000 });
+
+  assert.match(await page.locator("#result-meta").innerText(), /Билетов по этому городу не нашлось/);
+  assert.match(await page.locator(".flight").innerText(), /нет цены/);
+  assert.equal(await page.locator("#chart a.chart-point").count(), 0);
+  const toastHidden = await page.locator("#toast").evaluate((el) => el.classList.contains("hidden"));
+  assert.ok(toastHidden, "ошибка не должна всплывать тостом");
+  assert.deepEqual(errors, []);
   await context.close();
 });

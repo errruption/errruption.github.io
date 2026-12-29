@@ -242,6 +242,16 @@ function chartNote(data) {
   return parts.join(" ");
 }
 
+// Пустой ответ — нормальный результат, а не сбой: так честнее, чем ошибка API.
+function emptyNote(data) {
+  const rows = Array.isArray(data.window) ? data.window : [];
+  if (data.current || rows.length) return "";
+  if (data.unsupported) {
+    return "Билетов по этому городу не нашлось: в справочнике он есть, а цен в базе Авиасейлс нет. Попробуйте соседний аэропорт.";
+  }
+  return "Билетов не нашлось — в кэше поисков нет цен на этот маршрут и дату.";
+}
+
 function render(result, ctx) {
   const view = Object.assign({}, result, {
     origin: String(result.origin || ctx.origin || "").toUpperCase(),
@@ -253,7 +263,7 @@ function render(result, ctx) {
   $("#empty").classList.add("hidden");
   $("#result").classList.remove("hidden");
   $("#result-title").textContent = `${view.origin} → ${view.destination}, ${view.date}`;
-  $("#result-meta").textContent = "";
+  $("#result-meta").textContent = emptyNote(view);
   $("#current").innerHTML = offerCard(view);
   $("#chart").innerHTML = chart(view);
   $("#chart-note").textContent = chartNote(view);
