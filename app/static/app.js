@@ -298,18 +298,17 @@ function loadSaved() {
     const destination = typeof entry.destination === "string" ? entry.destination.trim().toUpperCase() : "";
     const date = typeof entry.date === "string" ? entry.date.trim() : "";
     if (!origin || !destination || !date) return;
-    const days = typeof entry.days === "string" && entry.days.trim() ? entry.days.trim() : "";
     const key = `${origin}-${destination}-${date}`;
     if (items.some((item) => item.key === key)) return;
-    items.push({ key, origin, destination, date, days });
+    items.push({ key, origin, destination, date });
   });
   return items.slice(0, 10);
 }
 
-function saveQuery({ origin, destination, date, days }) {
+function saveQuery({ origin, destination, date }) {
   const key = `${origin}-${destination}-${date}`;
   const items = loadSaved().filter((item) => item.key !== key);
-  items.unshift({ key, origin, destination, date, days });
+  items.unshift({ key, origin, destination, date });
   try {
     localStorage.setItem(SAVED_KEY, JSON.stringify(items.slice(0, 10)));
   } catch { /* приватный режим или переполнение — просто не сохраняем */ }
@@ -335,7 +334,6 @@ function renderSaved() {
     chip.dataset.origin = item.origin;
     chip.dataset.destination = item.destination;
     chip.dataset.date = item.date;
-    if (item.days) chip.dataset.days = item.days;
     chip.textContent = `${item.origin} → ${item.destination} · ${item.date}`;
     frag.appendChild(chip);
   });
@@ -353,7 +351,6 @@ $("#saved-list").addEventListener("click", (event) => {
   form.elements.origin.value = chip.dataset.origin || "";
   form.elements.destination.value = chip.dataset.destination || "";
   form.elements.date.value = chip.dataset.date || "";
-  if (chip.dataset.days) form.elements.days.value = chip.dataset.days;
   requestSubmit(form);
 });
 
@@ -775,7 +772,6 @@ $("#quote-form").addEventListener("submit", async (event) => {
   const button = form.querySelector("button[type=submit]");
   const data = Object.fromEntries(new FormData(form).entries());
   const date = String(data.date || "").trim();
-  const days = String(data.days || "7").trim() || "7";
 
   // В поле мог остаться город словом — превращаем в код IATA или не пускаем.
   const from = await resolvePlace(form.elements.origin, "Откуда");
@@ -806,7 +802,7 @@ $("#quote-form").addEventListener("submit", async (event) => {
   activeRequest = request;
   button.disabled = true;
 
-  const params = new URLSearchParams({ origin, destination, date, days });
+  const params = new URLSearchParams({ origin, destination, date });
   try {
     const res = await fetch(`${API_BASE}/quote?` + params, { signal: request.controller.signal });
     const result = await res.json();
@@ -814,8 +810,8 @@ $("#quote-form").addEventListener("submit", async (event) => {
     if (!res.ok || !result || typeof result !== "object" || result.error) {
       throw new Error((result && result.error) || res.statusText || "ошибка сервера");
     }
-    render(result, { origin, destination, date, days });
-    saveQuery({ origin, destination, date, days });
+    render(result, { origin, destination, date });
+    saveQuery({ origin, destination, date });
   } catch (err) {
     if (request.id !== requestSeq || request.silent) return;
     if (err && err.name === "AbortError") {
