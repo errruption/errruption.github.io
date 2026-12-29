@@ -19,16 +19,25 @@
     <section class="panel">
       <h2>Проверить рейс</h2>
       <form id="quote-form" class="grid">
-        <label>Откуда<input name="origin" maxlength="3" placeholder="CMB" list="places" autocomplete="off" required></label>
-        <label>Куда<input name="destination" maxlength="3" placeholder="MOW" list="places" autocomplete="off" required></label>
+        <label>Откуда<span class="place-field">
+          <input name="origin" maxlength="60" placeholder="Город или код" autocomplete="off" spellcheck="false"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="origin-places"
+                 aria-haspopup="listbox" required>
+          <div id="origin-places" class="ac-list hidden" role="listbox" aria-label="Города и коды IATA"></div>
+        </span></label>
+        <label>Куда<span class="place-field">
+          <input name="destination" maxlength="60" placeholder="Город или код" autocomplete="off" spellcheck="false"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destination-places"
+                 aria-haspopup="listbox" required>
+          <div id="destination-places" class="ac-list hidden" role="listbox" aria-label="Города и коды IATA"></div>
+        </span></label>
         <label>Дата вылета<input type="date" name="date" required></label>
         <label>Окно, дней<input type="number" name="days" value="7" min="0" max="14"></label>
         <button class="btn primary" type="submit">Проверить</button>
         <button class="btn" type="button" id="reset-btn">Сбросить</button>
       </form>
-      <datalist id="places"></datalist>
-      <p class="hint">Коды IATA: город или аэропорт. Цена — из кэша поисков Авиасейлс,
-        не живая котировка.</p>
+      <p class="hint">Можно ввести название города («Пермь», «перем») или код IATA. Цена — из кэша
+        поисков Авиасейлс, не живая котировка.</p>
       <div id="saved" class="saved hidden">
         <h3>Мои запросы</h3>
         <div id="saved-list" class="chips"></div>

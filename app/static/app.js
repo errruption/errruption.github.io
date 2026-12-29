@@ -346,44 +346,377 @@ $("#reset-btn").addEventListener("click", () => {
     activeRequest.controller.abort();
   }
   $("#quote-form").reset();
+  placeClosers.forEach((fn) => fn());
   hideResult();
 });
 
-// --- справочник и поиск ---
+// --- справочник мест: [{code, name}] из places.json ---
 
-let placesLoaded = false;
-let placesLoading = false;
+const PLACES_URL = "places.json";
+const PLACES_LIMIT = 8;
 
-async function loadPlaces() {
-  if (placesLoaded || placesLoading) return;
-  placesLoading = true;
-  try {
-    const res = await fetch("places.json", { cache: "force-cache" });
-    if (!res.ok) throw new Error(String(res.status));
-    const data = await res.json();
-    const places = data && Array.isArray(data.places) ? data.places : [];
-    const frag = document.createDocumentFragment();
-    places.forEach((entry) => {
-      if (!Array.isArray(entry) || typeof entry[0] !== "string") return;
-      const code = entry[0].trim().toUpperCase();
-      if (!code) return;
-      const name = typeof entry[1] === "string" ? entry[1].trim() : "";
-      const opt = document.createElement("option");
-      opt.value = code;
-      opt.label = name ? `${code} — ${name}` : code;
-      frag.appendChild(opt);
+const places = { items: [], loading: null };
+
+// «ё» → «е», регистр и лишние пробелы — чтобы «перем» находил «Пермь».
+function normText(value) {
+  return String(value == null ? "" : value)
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// «Пермь (Большое Савино)» → «Пермь»: имя города без уточнения аэропорта.
+function bareName(name) {
+  return name.replace(/\s*\([^()]*\)\s*$/, "").trim() || name;
+}
+
+function loadPlaces() {
+  if (places.items.length) return Promise.resolve(places.items);
+  if (places.loading) return places.loading;
+  places.loading = fetch(PLACES_URL, { cache: "force-cache" })
+    .then((res) => {
+      if (!res.ok) throw new Error(String(res.status));
+      return res.json();
+    })
+    .then((data) => {
+      const raw = data && Array.isArray(data.places) ? data.places : [];
+      const items = [];
+      raw.forEach((entry) => {
+        if (!Array.isArray(entry) || typeof entry[0] !== "string") return;
+        const code = entry[0].trim().toUpperCase();
+        if (!code) return;
+        const name = typeof entry[1] === "string" ? entry[1].trim() : "";
+        const bare = bareName(name);
+        items.push({
+          code,
+          name: name || code,
+          key: normText(bare),
+          full: normText(name),
+          first: normText(bare).split(" ")[0] || "",
+        });
+      });
+      places.items = items;
+      return items;
+    })
+    .catch(() => {
+      places.loading = null; // попробуем ещё раз при следующем вводе
+      return [];
     });
-    $("#places").appendChild(frag);
-    placesLoaded = true;
-  } catch {
-    placesLoaded = false; // попробуем ещё раз при следующем фокусе
-  } finally {
-    placesLoading = false;
+  return places.loading;
+}
+
+// Расстояние Левенштейна с отсечкой: как только строка дороже max — выходим.
+function editDistance(a, b, max) {
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > max) return max + 1;
+  let prev = new Array(lb + 1);
+  let cur = new Array(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+  for (let i = 1; i <= la; i++) {
+    cur[0] = i;
+    let best = i;
+    const code = a.charCodeAt(i - 1);
+    for (let j = 1; j <= lb; j++) {
+      const cost = code === b.charCodeAt(j - 1) ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (cur[j] < best) best = cur[j];
+    }
+    if (best > max) return max + 1;
+    const swap = prev;
+    prev = cur;
+    cur = swap;
   }
+  return prev[lb];
+}
+
+// Сколько букв запроса в имени не встречается вовсе. У «перем» и «пермь»
+// совпадают все пять, у «Персе» не хватает «м» — это и разводит их.
+function missingChars(query, name) {
+  const counts = Object.create(null);
+  for (let i = 0; i < name.length; i++) counts[name[i]] = (counts[name[i]] || 0) + 1;
+  let missing = 0;
+  for (let i = 0; i < query.length; i++) {
+    const left = counts[query[i]] || 0;
+    if (left > 0) counts[query[i]] = left - 1;
+    else missing++;
+  }
+  return missing;
+}
+
+// Насколько имя похоже на запрос при опечатке: расстояние, недостающие буквы,
+// разница длин и общее начало. Иначе «Серес» и «Пер» обгоняют «Пермь».
+function fuzzyRank(query, name, max) {
+  if (!name) return Infinity;
+  const dist = editDistance(query, name, max);
+  if (dist > max) return Infinity;
+  let prefix = 0;
+  while (prefix < query.length && prefix < name.length && query[prefix] === name[prefix]) prefix++;
+  const missing = missingChars(query, name);
+  return Math.max(0, missing * 3 + dist * 2 + Math.abs(name.length - query.length) * 0.5 - prefix);
+}
+
+// Поиск по коду (с начала) и по названию (вхождение), при опечатках —
+// Левенштейн до 1–2 правок: «перем» → «пермь».
+function searchPlaces(query, limit = PLACES_LIMIT) {
+  const raw = String(query || "").trim();
+  if (!raw || !places.items.length) return [];
+  const q = normText(raw);
+  const codeQ = raw.toUpperCase().replace(/[^A-Z]/g, "");
+  const fuzzyMax = q.length <= 4 ? 1 : 2;
+  const useFuzzy = q.length >= 3;
+  const found = [];
+  let cheap = 0;
+
+  for (let i = 0; i < places.items.length; i++) {
+    const item = places.items[i];
+    let score = -1;
+    if (codeQ.length === 3 && item.code === codeQ) score = 0;
+    else if (codeQ && item.code.startsWith(codeQ)) score = 1;
+    else if (item.key.startsWith(q)) score = 2;
+    else if (item.full.includes(q)) score = 3;
+    else if (useFuzzy && cheap < 40) {
+      const rank = Math.min(
+        fuzzyRank(q, item.first, fuzzyMax),
+        fuzzyRank(q, item.key, fuzzyMax),
+      );
+      if (Number.isFinite(rank)) score = 4 + rank; // чем ближе, тем выше
+    }
+    if (score < 0) continue;
+    if (score <= 3) cheap++;
+    found.push({
+      code: item.code,
+      name: item.name,
+      score,
+      len: item.key.length || item.name.length,
+    });
+  }
+
+  found.sort((a, b) => a.score - b.score || a.len - b.len
+    || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  const result = [];
+  const seen = new Set();
+  for (let i = 0; i < found.length && result.length < limit; i++) {
+    if (seen.has(found[i].code)) continue;
+    seen.add(found[i].code);
+    result.push(found[i]);
+  }
+  return result;
+}
+
+// Введённое значение → код IATA: код как есть, точное имя, единственное совпадение.
+async function resolvePlace(input, label) {
+  const raw = String(input.value || "").trim();
+  if (!raw) return { error: `Заполните «${label}».` };
+  const code = raw.toUpperCase();
+  if (/^[A-Z]{3}$/.test(code)) {
+    input.value = code;
+    return { code };
+  }
+
+  await loadPlaces();
+  if (!places.items.length) {
+    return { error: "Справочник городов не загрузился — введите код IATA (например, PEE)." };
+  }
+
+  const q = normText(raw);
+  const exact = places.items.filter((item) => item.key === q || item.full === q);
+  if (exact.length === 1) {
+    input.value = exact[0].code;
+    return { code: exact[0].code };
+  }
+
+  const single = searchPlaces(raw, 2);
+  if (single.length === 1) {
+    input.value = single[0].code;
+    return { code: single[0].code };
+  }
+
+  const near = searchPlaces(raw, 3);
+  if (near.length) {
+    return {
+      error: `Уточните «${label}»: ${near.map((row) => `${row.code} — ${row.name}`).join("; ")}.`,
+    };
+  }
+  return { error: `Не нашёл «${raw}». Введите код IATA или выберите город из списка.` };
+}
+
+// --- combobox под полем: свой список вместо datalist ---
+
+const placeClosers = [];
+
+function initPlaceField(input) {
+  const box = input.closest(".place-field");
+  const list = box && box.querySelector(".ac-list");
+  if (!list) return;
+
+  let rows = [];
+  let active = -1;
+
+  // Подсветка совпадения — только когда оно видно как подстрока.
+  function fillName(el, text, query) {
+    const idx = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+    if (!query || idx < 0) {
+      el.textContent = text;
+      return;
+    }
+    el.append(document.createTextNode(text.slice(0, idx)));
+    const mark = document.createElement("mark");
+    mark.textContent = text.slice(idx, idx + query.length);
+    el.append(mark, document.createTextNode(text.slice(idx + query.length)));
+  }
+
+  function close() {
+    rows = [];
+    active = -1;
+    list.textContent = "";
+    list.classList.add("hidden");
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+
+  placeClosers.push(close);
+
+  function paint() {
+    const items = list.children;
+    for (let i = 0; i < items.length; i++) {
+      const on = i === active;
+      items[i].classList.toggle("active", on);
+      items[i].setAttribute("aria-selected", on ? "true" : "false");
+      if (on) {
+        input.setAttribute("aria-activedescendant", items[i].id);
+        if (items[i].scrollIntoView) items[i].scrollIntoView({ block: "nearest" });
+      }
+    }
+    if (active < 0) input.removeAttribute("aria-activedescendant");
+  }
+
+  function render(query) {
+    list.textContent = "";
+    if (!rows.length) {
+      close();
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    rows.forEach((row, i) => {
+      const item = document.createElement("div");
+      item.className = "ac-item" + (i === active ? " active" : "");
+      item.id = `${list.id}-${i}`;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", i === active ? "true" : "false");
+      const code = document.createElement("span");
+      code.className = "ac-code";
+      code.textContent = row.code;
+      const name = document.createElement("span");
+      name.className = "ac-name";
+      fillName(name, row.name, query);
+      item.append(code, name);
+      frag.appendChild(item);
+    });
+    list.appendChild(frag);
+    list.classList.remove("hidden");
+    input.setAttribute("aria-expanded", "true");
+    if (active >= 0) input.setAttribute("aria-activedescendant", `${list.id}-${active}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
+
+  function choose(row) {
+    if (!row) return;
+    input.value = row.code;
+    close();
+  }
+
+  function refresh() {
+    const query = input.value.trim();
+    if (!query) {
+      close();
+      return;
+    }
+    loadPlaces().then(() => {
+      if (document.activeElement !== input) return; // фокус уже ушёл — список не нужен
+      rows = searchPlaces(query);
+      active = -1;
+      render(query);
+    });
+  }
+
+  function pickAt(row) {
+    const index = Array.prototype.indexOf.call(list.children, row);
+    if (rows[index]) choose(rows[index]);
+  }
+
+  input.addEventListener("input", refresh);
+
+  input.addEventListener("focus", () => {
+    loadPlaces();
+    const value = input.value.trim();
+    if (value && !/^[A-Z]{3}$/.test(value.toUpperCase())) refresh();
+  });
+
+  input.addEventListener("blur", close);
+
+  input.addEventListener("keydown", (event) => {
+    const open = !list.classList.contains("hidden");
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!open) {
+        refresh();
+        return;
+      }
+      if (!rows.length) return;
+      active = active < rows.length - 1 ? active + 1 : 0;
+      paint();
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      if (!open) return;
+      event.preventDefault();
+      if (!rows.length) return;
+      active = active > 0 ? active - 1 : rows.length - 1;
+      paint();
+      return;
+    }
+    if (event.key === "Enter") {
+      // Выбран пункт стрелками — подставляем код; иначе Enter отправляет форму.
+      if (open && active >= 0 && rows[active]) {
+        event.preventDefault();
+        choose(rows[active]);
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      if (open) {
+        event.preventDefault();
+        close();
+      }
+      return;
+    }
+    if (event.key === "Tab") close();
+  });
+
+  // mousedown без preventDefault отобрал бы фокус у input, и список закрылся
+  // бы раньше клика.
+  list.addEventListener("mousedown", (event) => {
+    const row = event.target.closest(".ac-item");
+    if (!row) return;
+    event.preventDefault();
+    pickAt(row);
+  });
+
+  // Запасной путь для тач-устройств и синтетических кликов без mousedown.
+  list.addEventListener("click", (event) => {
+    const row = event.target.closest(".ac-item");
+    if (!row || !rows.length) return;
+    pickAt(row);
+  });
 }
 
 document.querySelectorAll('input[name="origin"], input[name="destination"]')
-  .forEach((el) => el.addEventListener("focus", () => { if (!placesLoaded) loadPlaces(); }));
+  .forEach(initPlaceField);
+
+// Справочник нужен и на submit — грузим заранее, не дожидаясь фокуса.
+setTimeout(() => { loadPlaces(); }, 300);
 
 // --- запрос с таймаутом и отменой устаревших ---
 
@@ -424,10 +757,24 @@ $("#quote-form").addEventListener("submit", async (event) => {
   const form = event.target;
   const button = form.querySelector("button[type=submit]");
   const data = Object.fromEntries(new FormData(form).entries());
-  const origin = String(data.origin || "").trim().toUpperCase();
-  const destination = String(data.destination || "").trim().toUpperCase();
   const date = String(data.date || "").trim();
   const days = String(data.days || "7").trim() || "7";
+
+  // В поле мог остаться город словом — превращаем в код IATA или не пускаем.
+  const from = await resolvePlace(form.elements.origin, "Откуда");
+  if (from.error) {
+    toast(from.error, true);
+    form.elements.origin.focus();
+    return;
+  }
+  const to = await resolvePlace(form.elements.destination, "Куда");
+  if (to.error) {
+    toast(to.error, true);
+    form.elements.destination.focus();
+    return;
+  }
+  const origin = from.code;
+  const destination = to.code;
 
   if (!origin || !destination || !date) {
     toast("Заполните маршрут и дату.", true);

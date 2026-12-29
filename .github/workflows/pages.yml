@@ -40,6 +40,29 @@ jobs:
         with:
           path: site
 
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Сборка site для тестов
+        run: |
+          python scripts/build_places.py site
+          mkdir -p site/static
+          cp app/static/index.html site/index.html
+          cp app/static/app.js app/static/style.css site/static/
+
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
