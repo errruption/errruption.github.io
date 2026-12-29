@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>errruption — разовая проверка цен</title>
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>errruption</h1>
+      <span class="sub">разовая проверка цен на авиабилеты</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>Проверить рейс</h2>
+      <form id="quote-form" class="grid">
+        <label>Откуда<input name="origin" maxlength="3" placeholder="CMB" list="places" autocomplete="off" required></label>
+        <label>Куда<input name="destination" maxlength="3" placeholder="MOW" list="places" autocomplete="off" required></label>
+        <label>Дата вылета<input type="date" name="date" required></label>
+        <label>Окно, дней<input type="number" name="days" value="7" min="0" max="14"></label>
+        <button class="btn primary" type="submit">Проверить</button>
+        <button class="btn" type="button" id="reset-btn">Сбросить</button>
+      </form>
+      <datalist id="places"></datalist>
+      <p class="hint">Коды IATA: город или аэропорт. Цена — из кэша поисков Авиасейлс,
+        не живая котировка.</p>
+      <div id="saved" class="saved hidden">
+        <h3>Мои запросы</h3>
+        <div id="saved-list" class="chips"></div>
+      </div>
+    </section>
+
+    <section id="result" class="panel hidden" aria-live="polite">
+      <div class="panel-head">
+        <h2 id="result-title">Результат</h2>
+        <span id="result-meta" class="muted"></span>
+      </div>
+      <div id="current" class="cards"></div>
+
+      <h3>Цена по датам и история</h3>
+      <div id="chart" class="chart"></div>
+      <p id="chart-note" class="hint"></p>
+
+      <p id="disclaimer" class="hint"></p>
+    </section>
+
+    <section id="empty" class="panel">
+      <p class="muted">Введите маршрут и дату. Данные появятся здесь.</p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script src="static/app.js"></script>
+</body>
+</html>

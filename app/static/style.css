@@ -1,0 +1,248 @@
+:root {
+  --bg: #0f1115;
+  --panel: #171a21;
+  --line: #262b35;
+  --text: #e8eaf0;
+  --muted: #8b93a5;
+  --accent: #5ee0a0;
+  --warn: #ffcc66;
+  --danger: #ff6b6b;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  background: rgba(15, 17, 21, .92);
+  backdrop-filter: blur(8px);
+  z-index: 5;
+}
+
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+.sub { color: var(--muted); font-size: 13px; }
+.dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  align-self: center;
+}
+
+main {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 24px;
+  display: grid;
+  gap: 20px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+  min-width: 0; /* график скроллится внутри, а не растягивает страницу */
+}
+
+.panel h2 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+
+input {
+  background: #0f1218;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  padding: 9px 11px;
+  font-size: 14px;
+  width: 100%;
+}
+
+input:focus { outline: none; border-color: var(--accent); }
+
+.btn {
+  border: 1px solid var(--line);
+  background: #1d222b;
+  color: var(--text);
+  border-radius: 9px;
+  padding: 9px 14px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color .15s, transform .05s;
+}
+.btn:hover { border-color: var(--accent); }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: #1f3a2e; border-color: #2c5a45; color: #baf5d8; }
+.btn.ghost { background: transparent; }
+.btn.danger:hover { border-color: var(--danger); color: #ffb3b3; }
+.btn:disabled { opacity: .5; cursor: wait; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cards { display: grid; gap: 12px; }
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  background: #141821;
+}
+
+.card-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.route { font-size: 17px; font-weight: 600; }
+.route small { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 8px; }
+.price { font-size: 20px; font-weight: 700; }
+.price small { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.price.good { color: var(--accent); }
+.price.bad { color: var(--warn); }
+
+.meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.spark { width: 100%; height: 44px; display: block; }
+.spark path.line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.spark path.area { fill: rgba(94, 224, 160, .12); stroke: none; }
+
+.alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.alerts li {
+  border-left: 3px solid var(--warn);
+  padding: 6px 10px;
+  background: #1a1c22;
+  border-radius: 0 8px 8px 0;
+  font-size: 13px;
+}
+.alerts a { color: var(--accent); }
+
+.matrix {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-top: 4px;
+}
+.matrix table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.matrix th, .matrix td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.matrix th { color: var(--muted); font-weight: 500; }
+.matrix tr:last-child td { border-bottom: none; }
+.matrix tr.best td { color: var(--accent); }
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 6px 0 14px;
+}
+.table-wrap table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table-wrap th, .table-wrap td {
+  padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left;
+}
+.table-wrap th { color: var(--muted); font-weight: 500; }
+.table-wrap tr:last-child td { border-bottom: none; }
+.table-wrap tr.best td { color: var(--accent); }
+.table-wrap tr.current-day td { background: #1a2330; font-weight: 600; }
+.panel h3 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 500; }
+
+.muted { color: var(--muted); font-size: 13px; }.hint { color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+.hidden { display: none !important; }
+.error { color: var(--danger); font-size: 13px; }
+
+.toast {
+  position: fixed;
+  right: 20px; bottom: 20px;
+  background: #1d2530;
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: 12px 16px;
+  border-radius: 10px;
+  max-width: 360px;
+  font-size: 13px;
+  box-shadow: 0 8px 30px rgba(0,0,0,.4);
+}
+.toast.err { border-color: #5a2c2c; color: #ffb3b3; }
+
+@media (max-width: 600px) {
+  .top { flex-wrap: wrap; }
+  main { padding: 14px; }
+  .sub { display: none; }
+}
+
+.chart { margin: 8px 0 4px; overflow-x: auto; min-width: 0; }
+.price-chart { width: 100%; height: auto; }
+.chart-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.hist-line { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 6; opacity: .45; }
+.dot { fill: var(--accent); opacity: .55; }
+.dot-current { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
+.chart-label { fill: var(--muted); font-size: 11px; }
+
+.flight {
+  display: flex; gap: 20px; justify-content: space-between; flex-wrap: wrap;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); padding: 16px 18px;
+}
+.flight-info { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+.airline { display: flex; gap: 10px; align-items: center; min-width: 170px; }
+.airline-code {
+  width: 38px; height: 38px; border-radius: 10px;
+  background: #222836; color: var(--accent);
+  display: grid; place-items: center; font-weight: 700; font-size: 12px;
+}
+.airline-name { font-weight: 600; }
+.flight-no { color: var(--muted); font-size: 12px; }
+.flight-route { min-width: 140px; }
+.flight-time { font-size: 17px; font-weight: 600; }
+.flight-time.bad { color: var(--danger); }
+.flight-path { color: var(--muted); font-size: 13px; }
+.flight-tags { display: flex; gap: 8px; }
+.tag {
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 10px; font-size: 12px; color: var(--muted);
+}
+.tag.direct { color: var(--accent); border-color: #2c4a3a; }
+.flight-buy { text-align: right; display: flex; flex-direction: column; gap: 4px; }
+.flight-buy .price { font-size: 26px; font-weight: 700; color: var(--text); }
+.flight-buy .price.bad { color: var(--danger); }
+.price-note { color: var(--muted); font-size: 12px; }
+.flight-buy .card-actions { justify-content: flex-end; margin-top: 6px; }
+
+.saved { margin-top: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: pointer;
+}
+.chip:hover { border-color: var(--accent); }
+
+/* Узкий экран: подписи графика не сжимаются до нечитаемых —
+   график прокручивается по горизонтали, вторая подпись даты скрыта. */
+@media (max-width: 600px) {
+  .price-chart { min-width: 420px; }
+  .chart-label { font-size: 13px; }
+  .chart-label-end { display: none; }
+}
+
