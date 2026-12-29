@@ -41,26 +41,24 @@ jobs:
           path: site
 
   e2e:
+    needs: build
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.50.0-noble
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/download-artifact@v4
         with:
-          python-version: "3.12"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
+          name: github-pages
+          path: pages-artifact
 
-      - name: Сборка site для тестов
+      - name: Распаковать site
         run: |
-          python scripts/build_places.py site
-          mkdir -p site/static
-          cp app/static/index.html site/index.html
-          cp app/static/app.js app/static/style.css site/static/
+          mkdir -p site
+          tar -xf pages-artifact/artifact.tar -C site
 
-      - run: npm install
-      - run: npx playwright install --with-deps chromium
+      - run: npm install --no-audit --no-fund
       - run: npm run test:e2e
 
   deploy:
