@@ -74,13 +74,15 @@ function safeHttpsUrl(raw) {
 
 function priceOf(row) {
   const raw = row && typeof row === "object" ? row.price : null;
+  if (raw == null || (typeof raw === "string" && !raw.trim())) return null;
   const value = typeof raw === "string" ? Number(raw) : raw;
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function money(value, currency = "rub") {
   if (!Number.isFinite(value)) return "—";
-  const code = String(currency || "rub").toUpperCase();
+  const raw = String(currency || "rub").trim().toUpperCase();
+  const code = /^[A-Z]{3}$/.test(raw) ? raw : "RUB";
   try {
     return new Intl.NumberFormat("ru-RU", {
       style: "currency", currency: code, maximumFractionDigits: 0,
@@ -176,6 +178,7 @@ function niceStep(span, lines = 5) {
 }
 
 function plainNumber(value) {
+  if (!Number.isFinite(value)) return "—";
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(value);
 }
 
@@ -432,7 +435,9 @@ function renderMatrix(view) {
   $("#month-label").textContent = month
     ? `Цены за ${month} — ближайший месяц в кэше Авиасейлс`
     : "Цены по датам — ближайшие даты в кэше Авиасейлс";
-  const outside = Boolean(view.date && view.month && view.date.slice(0, 7) !== view.month);
+  const rows = Array.isArray(view.window) ? view.window : [];
+  const outside = Boolean(view.date && rows.length
+    && !rows.some((row) => row && row.date === view.date));
   $("#month-off").classList.toggle("hidden", !outside);
   $("#chart").innerHTML = chart(view);
   centerChartOnCurrent();
@@ -538,10 +543,14 @@ $("#saved-list").addEventListener("click", (event) => {
 });
 
 $("#reset-btn").addEventListener("click", () => {
+  requestSeq++;
   if (activeRequest) {
+    if (activeRequest.button) activeRequest.button.disabled = false;
     activeRequest.silent = true;
     activeRequest.controller.abort();
+    activeRequest = null;
   }
+  formGeneration++;
   clearTimeout(autoTimer);
   $("#quote-form").reset();
   placeClosers.forEach((fn) => fn());
@@ -570,6 +579,39 @@ function bareName(name) {
   return name.replace(/\s*\([^()]*\)\s*$/, "").trim() || name;
 }
 
+// Две 32-битные маски букв имени: быстрый отсев кандидатов до Левенштейна.
+// ~59 букв алфавита (латиница + кириллица) делим на две половины без BigInt.
+const MASK_ALPHABET = "abcdefghijklmnopqrstuvwxyzабвгдежзийклмнопрстуфхцчшщъыьэюя";
+const MASK_LO = Object.create(null);
+const MASK_HI = Object.create(null);
+for (let i = 0; i < MASK_ALPHABET.length; i++) {
+  if (i < 32) MASK_LO[MASK_ALPHABET[i]] = 1 << i;
+  else MASK_HI[MASK_ALPHABET[i]] = 1 << (i - 32);
+}
+
+function charMask(text) {
+  let lo = 0;
+  let hi = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const a = MASK_LO[ch];
+    if (a !== undefined) lo |= a;
+    const b = MASK_HI[ch];
+    if (b !== undefined) hi |= b;
+  }
+  return [lo, hi];
+}
+
+function popcount32(value) {
+  let v = value - ((value >> 1) & 0x55555555);
+  v = (v & 0x33333333) + ((v >> 2) & 0x33333333);
+  return (((v + (v >> 4)) & 0x0f0f0f0f) * 0x01010101) >> 24;
+}
+
+function maskMissing(queryMask, mask) {
+  return popcount32(queryMask[0] & ~mask[0]) + popcount32(queryMask[1] & ~mask[1]);
+}
+
 function loadPlaces() {
   if (places.items.length) return Promise.resolve(places.items);
   if (places.loading) return places.loading;
@@ -587,12 +629,16 @@ function loadPlaces() {
         if (!code) return;
         const name = typeof entry[1] === "string" ? entry[1].trim() : "";
         const bare = bareName(name);
+        const key = normText(bare);
+        const first = key.split(" ")[0] || "";
         items.push({
           code,
           name: name || code,
-          key: normText(bare),
+          key,
           full: normText(name),
-          first: normText(bare).split(" ")[0] || "",
+          first,
+          maskFirst: charMask(first),
+          maskKey: charMask(key),
         });
       });
       places.items = items;
@@ -657,14 +703,22 @@ function fuzzyRank(query, name, max) {
 }
 
 // Поиск по коду (с начала) и по названию (вхождение), при опечатках —
-// Левенштейн до 1–2 правок: «перем» → «пермь».
+// Левенштейн до 1–2 правок: «перем» → «пермь». Кандидаты для фаззи-поиска
+// отсеиваются маской букв — дешёвый отсев до дорогого editDistance.
+const searchCache = new Map();
+
 function searchPlaces(query, limit = PLACES_LIMIT) {
   const raw = String(query || "").trim();
   if (!raw || !places.items.length) return [];
+  const cacheKey = `${raw}\u0000${limit}`;
+  const cached = searchCache.get(cacheKey);
+  if (cached) return cached.slice();
+
   const q = normText(raw);
   const codeQ = raw.toUpperCase().replace(/[^A-Z]/g, "");
   const fuzzyMax = q.length <= 4 ? 1 : 2;
   const useFuzzy = q.length >= 3;
+  const qMask = charMask(q);
   const found = [];
   let cheap = 0;
 
@@ -676,11 +730,15 @@ function searchPlaces(query, limit = PLACES_LIMIT) {
     else if (item.key.startsWith(q)) score = 2;
     else if (item.full.includes(q)) score = 3;
     else if (useFuzzy && cheap < 40) {
-      const rank = Math.min(
-        fuzzyRank(q, item.first, fuzzyMax),
-        fuzzyRank(q, item.key, fuzzyMax),
-      );
-      if (Number.isFinite(rank)) score = 4 + rank; // чем ближе, тем выше
+      const missFirst = maskMissing(qMask, item.maskFirst);
+      const missKey = maskMissing(qMask, item.maskKey);
+      if (missFirst <= fuzzyMax || missKey <= fuzzyMax) {
+        const rank = Math.min(
+          missFirst <= fuzzyMax ? fuzzyRank(q, item.first, fuzzyMax) : Infinity,
+          missKey <= fuzzyMax ? fuzzyRank(q, item.key, fuzzyMax) : Infinity,
+        );
+        if (Number.isFinite(rank)) score = 4 + rank; // чем ближе, тем выше
+      }
     }
     if (score < 0) continue;
     if (score <= 3) cheap++;
@@ -701,6 +759,8 @@ function searchPlaces(query, limit = PLACES_LIMIT) {
     seen.add(found[i].code);
     result.push(found[i]);
   }
+  if (searchCache.size > 200) searchCache.clear();
+  searchCache.set(cacheKey, result.slice());
   return result;
 }
 
@@ -835,6 +895,7 @@ function initPlaceField(input) {
     }
     loadPlaces().then(() => {
       if (document.activeElement !== input) return; // фокус уже ушёл — список не нужен
+      if (input.value.trim() !== query) return; // поле изменилось, пока грузили справочник
       rows = searchPlaces(query);
       active = -1;
       render(query);
@@ -846,7 +907,11 @@ function initPlaceField(input) {
     if (rows[index]) choose(rows[index]);
   }
 
-  input.addEventListener("input", refresh);
+  let inputTimer = null;
+  input.addEventListener("input", () => {
+    clearTimeout(inputTimer);
+    inputTimer = setTimeout(refresh, 80);
+  });
 
   input.addEventListener("focus", () => {
     loadPlaces();
@@ -922,6 +987,7 @@ setTimeout(() => { loadPlaces(); }, 300);
 
 let requestSeq = 0;
 let activeRequest = null;
+let formGeneration = 0;
 
 // AbortSignal.timeout(15s), а если его нет — setTimeout + AbortController.
 // Возвращает контроллер, который можно отменить ещё и вручную.
@@ -956,11 +1022,18 @@ function requestSubmit(form) {
 // матрицу месяца, с датой — матрицу и карточку рейса.
 async function fetchQuote(origin, destination, date, button) {
   clearTimeout(autoTimer);
-  if (activeRequest) activeRequest.controller.abort(); // старый запрос больше не нужен
+  if (activeRequest) {
+    // Старый запрос отменяем и сразу отпускаем его кнопку: иначе она может
+    // остаться disabled, если его ответ уже не совпадёт с requestSeq.
+    const previous = activeRequest;
+    if (previous.button) previous.button.disabled = false;
+    previous.controller.abort();
+  }
   const request = timedRequest();
   request.id = ++requestSeq;
   request.silent = false;
   request.button = button || null;
+  request.route = `${origin}-${destination}`;
   activeRequest = request;
   if (button) button.disabled = true;
 
@@ -997,7 +1070,10 @@ async function fetchQuote(origin, destination, date, button) {
   } finally {
     clearTimeout(request.timer);
     if (activeRequest === request) activeRequest = null;
-    if (request.id === requestSeq && request.button) request.button.disabled = false;
+    // Кнопку отпускаем, только если её не занял более новый запрос.
+    if (request.button && !(activeRequest && activeRequest.button === request.button)) {
+      request.button.disabled = false;
+    }
   }
 }
 
@@ -1016,7 +1092,16 @@ function scheduleMatrix() {
   const destination = codeOf(form.elements.destination.value);
   clearTimeout(autoTimer);
   if (!origin || !destination) return;
-  if (`${origin}-${destination}` === state.key && state.data) return; // уже показан
+  const route = `${origin}-${destination}`;
+  if (activeRequest && activeRequest.route !== route) {
+    // Маршрут в форме уже другой — ответ старого запроса не нужен.
+    activeRequest.silent = true;
+    if (activeRequest.button) activeRequest.button.disabled = false;
+    activeRequest.controller.abort();
+    activeRequest = null;
+    requestSeq++;
+  }
+  if (route === state.key && state.data && !activeRequest) return; // уже показан
   autoTimer = setTimeout(() => { fetchQuote(origin, destination, ""); }, 250);
 }
 
@@ -1029,15 +1114,18 @@ $("#quote-form").addEventListener("submit", async (event) => {
   const button = form.querySelector("button[type=submit]");
   const data = Object.fromEntries(new FormData(form).entries());
   const date = String(data.date || "").trim();
+  const generation = formGeneration;
 
   // В поле мог остаться город словом — превращаем в код IATA или не пускаем.
   const from = await resolvePlace(form.elements.origin, "Откуда");
+  if (generation !== formGeneration) return; // форма сброшена, пока грузили справочник
   if (from.error) {
     toast(from.error, true);
     form.elements.origin.focus();
     return;
   }
   const to = await resolvePlace(form.elements.destination, "Куда");
+  if (generation !== formGeneration) return;
   if (to.error) {
     toast(to.error, true);
     form.elements.destination.focus();

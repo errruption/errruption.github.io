@@ -24,15 +24,21 @@ PLACES = {
 # Имена ближе этого порога — варианты транслитерации («Вильгельмина» /
 # «Вихелмина»), а не отдельное название аэропорта.
 SAME_NAME_RATIO = 0.8
-_CYR = re.compile(r"[А-Яа-яЁё]")
-_LAT = re.compile(r"[A-Za-z]")
 _TRAILING_GROUP = re.compile(r"^(?P<bare>.+?)\s*\((?P<group>[^()]*)\)\s*$")
 _ANY_GROUP = re.compile(r"\s*\([^()]*\)")
 
+# Кириллица → латиница для сравнения имён: «Пермь» ≈ «Perm», но при этом
+# «Гейнсвилл» не путается с «Lee Gilmer Memorial».
+_TRANSLIT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
+    "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch",
+    "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+}
+
 
 def _fetch_json(url: str) -> list[dict]:
-    import urllib.request
-
     req = urllib.request.Request(url, headers={"User-Agent": "errruption/1.0"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         return json.loads(resp.read().decode("utf8"))
@@ -65,25 +71,18 @@ def _place_name(item: dict) -> str:
     return _text(item) or _code(item) or str(item.get("code") or "").strip()
 
 
+def _translit(text: str) -> str:
+    return "".join(_TRANSLIT.get(ch, ch) for ch in text.lower().replace("ё", "е"))
+
+
 def _norm(text: str) -> str:
-    return re.sub(r"[^0-9a-zа-яё]", "", text.lower().replace("ё", "е"))
-
-
-def _script(text: str) -> str:
-    if _CYR.search(text):
-        return "cyr"
-    if _LAT.search(text):
-        return "lat"
-    return ""
+    return re.sub(r"[^0-9a-z]", "", _translit(text))
 
 
 def _same_place(left: str, right: str) -> bool:
     """Это одно и то же название, записанное иначе (транслит, опечатка)?"""
     a, b = _norm(left), _norm(right)
     if not a or not b or a == b:
-        return True
-    # «Пермь» и «Perm International Airport» — одно место, перевод просто не завезли.
-    if _script(left) != _script(right):
         return True
     return difflib.SequenceMatcher(None, a, b).ratio() >= SAME_NAME_RATIO
 

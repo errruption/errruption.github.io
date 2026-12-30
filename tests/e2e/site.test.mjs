@@ -52,8 +52,13 @@ const UNSUPPORTED = {
   current: null, window: [], history: [], requests: 2, unsupported: true,
 };
 
-// Выбранная дата лежит вне месяца кэша.
-const OUTSIDE = { ...QUOTE, date: "2026-12-31", month: "2027-02" };
+// Выбранная дата лежит вне окна кэша (окно — февраль 2027, дата — 31.12.2026).
+const OUTSIDE = {
+  ...QUOTE,
+  date: "2026-12-31",
+  month: "2027-02",
+  window: QUOTE.window.map((row) => ({ ...row, date: row.date.replace(/^20\d{2}-\d{2}/, "2027-02") })),
+};
 
 function serve() {
   return new Promise((resolve) => {
@@ -380,5 +385,81 @@ test("город без цен — «билетов не нашлось», а н
   const toastHidden = await page.locator("#toast").evaluate((el) => el.classList.contains("hidden"));
   assert.ok(toastHidden, "ошибка не должна всплывать тостом");
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test("валюта из ответа API не исполняется как разметка", async () => {
+  const context = await browser.newContext({ locale: "ru-RU" });
+  const payload = '<img src=x onerror="window.__pwn=1">';
+  const xss = { ...QUOTE, currency: payload };
+  const { page } = await openPage(context, { withDate: xss, withoutDate: xss });
+  await fillRoute(page, "2026-12-31");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector(".flight");
+  assert.equal(await page.locator("#current img, #chart img").count(), 0);
+  assert.equal(await page.evaluate(() => window.__pwn || 0), 0);
+  await context.close();
+});
+
+test("пустая цена показывается прочерком, а не нулём", async () => {
+  const context = await browser.newContext({ locale: "ru-RU" });
+  const empty = { ...QUOTE, current: { ...QUOTE.current, price: "" } };
+  const { page } = await openPage(context, { withDate: empty });
+  await fillRoute(page, "2026-12-31");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector(".flight");
+  const price = await page.locator(".flight .price").innerText();
+  assert.doesNotMatch(price, /^0/);
+  assert.match(price, /—/);
+  await context.close();
+});
+
+test("смена маршрута в полёте не оставляет чужую матрицу и залипшую кнопку", async () => {
+  const context = await browser.newContext({ locale: "ru-RU" });
+  const page = await context.newPage();
+  let delayed = true;
+  await page.route("https://errruption-api.a73912618.workers.dev/quote**", async (route) => {
+    const url = new URL(route.request().url());
+    if (delayed && url.searchParams.get("origin") === "SVO") {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      delayed = false;
+    }
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MATRIX) });
+  });
+  await page.goto(base, { waitUntil: "networkidle" });
+
+  await page.fill('input[name="origin"]', "PEE");
+  await page.fill('input[name="destination"]', "MOW");
+  await page.fill('input[name="date"]', "2026-12-31");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector(".flight");
+
+  await page.fill('input[name="origin"]', "SVO");
+  await page.waitForTimeout(120);
+  await page.fill('input[name="origin"]', "PEE");
+  await page.waitForTimeout(500);
+
+  const buttonDisabled = await page.locator('button[type="submit"]').evaluate((el) => el.disabled);
+  assert.equal(buttonDisabled, false, "кнопка Проверить должна быть доступна");
+  const title = await page.locator("#matrix-title").innerText();
+  assert.equal(title, "PEE → MOW");
+  await context.close();
+});
+
+test("окно через границу месяца не помечает дату как вышедшую за месяц", async () => {
+  const context = await browser.newContext({ locale: "ru-RU" });
+  const rows = [
+    { date: "2027-01-28", price: 5000, transfers: 0, prev_price: null, prev_days_ago: null },
+    { date: "2027-02-05", price: 4500, transfers: 0, prev_price: null, prev_days_ago: null },
+    { date: "2027-02-10", price: 4700, transfers: 0, prev_price: null, prev_days_ago: null },
+  ];
+  const spanning = { ...QUOTE, date: "2027-02-05", month: "2027-01", window: rows };
+  const { page } = await openPage(context, { withDate: spanning });
+  await fillRoute(page, "2027-02-05");
+  await page.click('button[type="submit"]');
+  await page.waitForSelector(".flight");
+  assert.ok(await page.locator("#month-off").evaluate((el) => el.classList.contains("hidden")),
+    "дата есть в окне — пометка не должна показываться");
+  assert.ok(await page.locator('#chart .dot-current').count() > 0);
   await context.close();
 });
